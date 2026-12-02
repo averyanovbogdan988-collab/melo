@@ -354,7 +354,12 @@
     const cur = queueIdx();
     const next = cur >= 0 ? Q.items[cur + 1] : null;
     $('nextUp').hidden = !next;
-    if (next) $('nextText').textContent = next.artist ? `${next.title} — ${next.artist}` : next.title;
+    if (!next) return;
+    $('nextTitle').textContent = next.title;
+    $('nextArtist').textContent = next.artist || '';
+    $('nextUp').setAttribute('aria-label', `Далее: ${next.title}${next.artist ? ' — ' + next.artist : ''}. Открыть очередь`);
+    const img = $('nextArt');
+    if (next.thumb && img.getAttribute('src') !== next.thumb) img.setAttribute('src', next.thumb);
   }
   function renderQueue() {
     const list = $('queueList');

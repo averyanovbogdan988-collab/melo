@@ -53,7 +53,6 @@
           <div class="titles">
             <div class="title-clip" id="titleClip"><div class="title" id="title">Найди музыку</div></div>
             <div class="artist" id="artist">Нажми на лупу наверху</div>
-            <button class="next-up" id="nextUp" hidden><span class="nu-k">ДАЛЕЕ</span><span class="nu-t" id="nextText"></span></button>
           </div>
           <div class="like-wrap">
             <div class="hearts" id="hearts" aria-hidden="true"></div>
@@ -113,6 +112,12 @@
         <input type="range" id="vol" min="0" max="100" step="1" value="100" aria-label="Громкость">
         <button class="icon-btn vol-btn" id="btnVolUp" aria-label="Громче"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"/><path d="M16 9a5 5 0 0 1 0 6"/><path d="M19.364 18.364a9 9 0 0 0 0-12.728"/></svg></button>
       </div>
+
+      <button class="next-card" id="nextUp" hidden>
+        <img id="nextArt" alt="">
+        <span class="nc-t"><span class="nu-k">ДАЛЕЕ</span><span class="nc-title" id="nextTitle"></span><span class="nc-artist" id="nextArtist"></span></span>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+      </button>
     </section>
 
     <!-- ── Поиск ── -->
