@@ -1,0 +1,431 @@
+// Melo — интерфейс. Без сборщиков: Tauri API берётся из window.__TAURI__ (withGlobalTauri).
+(() => {
+  'use strict';
+  const TAURI = window.__TAURI__;
+  const invoke = (cmd, args) => (TAURI ? TAURI.core.invoke(cmd, args) : Promise.reject(new Error('нет Tauri')));
+  const listen = (name, cb) => (TAURI ? TAURI.event.listen(name, (e) => cb(e.payload)) : Promise.resolve());
+  const $ = (id) => document.getElementById(id);
+  const app = $('app');
+
+  // ── настройки (запоминаются) ─────────────────────────────────────────────
+  const prefs = Object.assign({ manga: true, sfx: true, accent: '#F2F0EB' }, (() => {
+    try { return JSON.parse(localStorage.getItem('melo-prefs') || '{}'); } catch (e) { return {}; }
+  })());
+  const savePrefs = () => { try { localStorage.setItem('melo-prefs', JSON.stringify(prefs)); } catch (e) { /* ок */ } };
+  function applyPrefs() {
+    document.documentElement.style.setProperty('--accent', prefs.accent);
+    app.classList.toggle('no-sfx', !prefs.sfx);
+    app.classList.toggle('manga-on', prefs.manga);
+    $('art').classList.toggle('manga', prefs.manga);
+    $('optManga').checked = prefs.manga;
+    $('optSfx').checked = prefs.sfx;
+    document.querySelectorAll('.sw').forEach((b) => b.classList.toggle('sel', b.dataset.c === prefs.accent));
+  }
+
+  // ── рисунки обложки (скоростные линии, вспышка, лучи) ─────────────────────
+  (function drawGeometry() {
+    let seed = 11;
+    const rnd = () => { seed = (seed * 9301 + 49297) % 233280; return seed / 233280; };
+    const cx = 171, cy = 165;
+    const P = (a, r, k) => (cx + Math.cos(a) * r).toFixed(1) + ',' + (cy + Math.sin(a) * r * (k || 1)).toFixed(1);
+    let lines = '';
+    for (let i = 0; i < 72; i++) {
+      const a = (i / 72) * Math.PI * 2 + rnd() * 0.04;
+      const w = 0.008 + rnd() * 0.018;
+      lines += 'M' + P(a - w, 280) + 'L' + P(a + w, 280) + 'L' + P(a, 125 + rnd() * 30) + 'Z';
+    }
+    $('linesPath').setAttribute('d', lines);
+    let bubble = '';
+    for (let i = 0; i < 36; i++) {
+      const a = (i / 36) * Math.PI * 2;
+      bubble += (i ? 'L' : 'M') + P(a, i % 2 === 0 ? 120 + rnd() * 12 : 104, 0.92);
+    }
+    bubble += 'Z';
+    $('bubblePath').setAttribute('d', bubble);
+    $('bubbleFill').style.clipPath = "path('" + bubble + "')";
+    let burst = '';
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2 + 0.26;
+      burst += 'M' + (75 + Math.cos(a) * 52).toFixed(1) + ',' + (75 + Math.sin(a) * 52).toFixed(1) +
+        'L' + (75 + Math.cos(a) * 70).toFixed(1) + ',' + (75 + Math.sin(a) * 70).toFixed(1);
+    }
+    $('burstPath').setAttribute('d', burst);
+  })();
+
+  // ── анимации ─────────────────────────────────────────────────────────────
+  function restart(el, cls) {
+    if (!el) return;
+    el.classList.remove(cls);
+    void el.getBoundingClientRect(); // перезапуск CSS-анимации
+    el.classList.add(cls);
+  }
+  function burst() {
+    restart($('playIco'), 'pop');
+    restart($('burst'), 'on');
+    document.querySelectorAll('.spark').forEach((s) => restart(s, 'on'));
+  }
+  function swoosh(dir) {
+    restart($(dir === 'next' ? 'nextIco' : 'prevIco'), 'pop');
+    restart($(dir === 'next' ? 'dashNext' : 'dashPrev'), 'on');
+    const cover = $('cover');
+    cover.classList.remove('flipL', 'flipR');
+    restart(cover, dir === 'next' ? 'flipL' : 'flipR');
+    if (prefs.sfx) restart($(dir === 'next' ? 'sfxNext' : 'sfxPrev'), 'on');
+  }
+  function hearts() {
+    const box = $('hearts');
+    const spots = [[4, 4, 14, 0], [30, 0, 10, 120], [18, -6, 12, 240]];
+    spots.forEach(([x, y, s, d]) => {
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('viewBox', '0 0 24 24');
+      svg.style.cssText = `left:${x}px;top:${y}px;width:${s}px;height:${s}px;animation-delay:${d}ms`;
+      const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      p.setAttribute('d', 'M12 21s-8-4.9-8-10.7A4.6 4.6 0 0 1 12 7.2a4.6 4.6 0 0 1 8 3.1C20 16.1 12 21 12 21z');
+      svg.appendChild(p);
+      box.appendChild(svg);
+      setTimeout(() => svg.remove(), 1300);
+    });
+    restart($('likeIco'), 'pop');
+    if (prefs.sfx) restart($('sfxDoki'), 'on');
+  }
+
+  // ── состояние плеера ─────────────────────────────────────────────────────
+  const S = { st: null, pending: null, lastVid: null, dragging: false, dragRatio: 0, likeLocal: null, volTouch: 0, ready: false };
+  const fmt = (t) => { t = Math.max(0, Math.floor(t || 0)); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); };
+  const bigArt = (u) => (u || '').replace(/=w\d+-h\d+/, '=w544-h544');
+
+  function setTitle(text) {
+    const el = $('title');
+    if (el.textContent === text) return;
+    el.textContent = text;
+    el.classList.remove('marquee');
+    requestAnimationFrame(() => {
+      const clip = $('titleClip');
+      const over = el.scrollWidth - clip.clientWidth;
+      if (over > 4) {
+        el.style.setProperty('--shift', -(over + 18) + 'px');
+        el.style.setProperty('--marquee-t', Math.max(5, over / 22) + 's');
+        el.classList.add('marquee');
+      }
+    });
+  }
+
+  function render() {
+    const st = S.st || {};
+    const pend = S.pending && (!st.videoId || st.videoId !== S.pending.videoId) ? S.pending : null;
+    const title = pend ? pend.title : st.title;
+    const artist = pend ? pend.artist : st.artist;
+    const art = pend ? pend.art : st.art;
+    const has = !!(title || st.videoId);
+
+    setTitle(has ? (title || '…') : 'Найди музыку');
+    $('artist').textContent = has ? (artist || '') : 'Нажми на лупу наверху';
+
+    const img = $('art');
+    if (art) {
+      if (img.getAttribute('src') !== art) img.setAttribute('src', art);
+      img.hidden = false;
+      $('cover').classList.add('has-art');
+    } else {
+      img.hidden = true;
+      img.removeAttribute('src');
+      $('cover').classList.remove('has-art');
+    }
+
+    const playing = !!st.playing && !pend;
+    app.classList.toggle('playing', playing);
+    $('btnPlay').setAttribute('aria-label', playing ? 'Пауза' : 'Играть');
+    $('miniPlay').setAttribute('aria-label', playing ? 'Пауза' : 'Играть');
+
+    const dur = pend ? 0 : (st.duration || 0);
+    const time = S.dragging ? S.dragRatio * dur : (pend ? 0 : (st.time || 0));
+    const pct = dur > 0 ? Math.min(100, (time / dur) * 100) : 0;
+    $('fill').style.width = pct + '%';
+    $('paw').style.left = pct + '%';
+    $('tCur').textContent = fmt(time);
+    $('tDur').textContent = fmt(dur);
+
+    const liked = S.likeLocal !== null ? S.likeLocal : st.like === 'LIKE';
+    $('btnLike').classList.toggle('on', liked);
+    $('btnLike').setAttribute('aria-pressed', String(liked));
+    $('btnLike').setAttribute('aria-label', liked ? 'Убрать из любимых' : 'Нравится');
+
+    const rep = (st.repeat || '').toUpperCase();
+    const repOn = rep === 'ALL' || rep === 'ONE';
+    $('btnRepeat').classList.toggle('on', repOn);
+    $('btnRepeat').classList.toggle('one', rep === 'ONE');
+    $('btnRepeat').setAttribute('aria-pressed', String(repOn));
+
+    if (typeof st.volume === 'number' && Date.now() - S.volTouch > 1500) $('vol').value = Math.round(st.volume * 100);
+
+    // мини-плеер на экране поиска
+    $('mini').hidden = !has;
+    $('miniTitle').textContent = title || '';
+    $('miniArtist').textContent = artist || '';
+    if (art && $('miniArt').getAttribute('src') !== art) $('miniArt').setAttribute('src', art);
+    document.querySelectorAll('.result').forEach((r) => r.classList.toggle('now', r.dataset.vid === (st.videoId || '')));
+  }
+
+  function onState(st) {
+    if (!st || typeof st !== 'object') return;
+    const prev = S.st;
+    S.st = st;
+    if (st.ready && !S.ready) {
+      S.ready = true;
+      $('loading').classList.add('gone');
+      setTimeout(() => { $('loading').hidden = true; }, 450);
+    }
+    if (S.pending && st.videoId === S.pending.videoId) S.pending = null;
+    if (st.videoId && st.videoId !== S.lastVid) {
+      if (S.lastVid && !S.justSkipped) { const c = $('cover'); c.classList.remove('flipL', 'flipR'); restart(c, 'flipL'); }
+      S.lastVid = st.videoId;
+      S.likeLocal = null;
+    }
+    S.justSkipped = false;
+    if (prev && prev.like !== st.like) S.likeLocal = null;
+    render();
+  }
+
+  // ── кнопки плеера ────────────────────────────────────────────────────────
+  const act = (action, value) => invoke('player', value === undefined ? { action } : { action, value }).catch(() => {});
+
+  $('btnPlay').addEventListener('click', () => {
+    burst();
+    if (S.st) S.st.playing = !S.st.playing; // мгновенный отклик, движок подтвердит
+    render();
+    act('toggle');
+  });
+  $('miniPlay').addEventListener('click', () => { if (S.st) S.st.playing = !S.st.playing; render(); act('toggle'); });
+  $('btnNext').addEventListener('click', () => { S.justSkipped = true; swoosh('next'); act('next'); });
+  $('btnPrev').addEventListener('click', () => { S.justSkipped = true; swoosh('prev'); act('prev'); });
+  $('btnShuffle').addEventListener('click', () => { restart($('shufIco'), 'spin'); act('shuffle'); toast('Очередь перемешана ✦', 1800); });
+  $('btnRepeat').addEventListener('click', () => { restart($('repIco'), 'spin'); act('repeat'); });
+  $('btnLike').addEventListener('click', () => {
+    const was = S.likeLocal !== null ? S.likeLocal : (S.st && S.st.like === 'LIKE');
+    S.likeLocal = !was;
+    if (!was) hearts();
+    render();
+    act('like');
+    if (S.st && !S.st.loggedIn && !was) toast('Лайки сохраняются, когда ты в аккаунте YouTube Music', 3200);
+  });
+
+  // перемотка лапкой
+  const track = $('track');
+  const ratioAt = (e) => { const r = track.getBoundingClientRect(); return Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)); };
+  track.addEventListener('pointerdown', (e) => {
+    if (!S.st || !S.st.duration) return;
+    S.dragging = true; S.dragRatio = ratioAt(e);
+    track.setPointerCapture(e.pointerId);
+    $('progress').classList.add('dragging');
+    render();
+  });
+  track.addEventListener('pointermove', (e) => { if (S.dragging) { S.dragRatio = ratioAt(e); render(); } });
+  const endDrag = () => {
+    if (!S.dragging) return;
+    S.dragging = false;
+    $('progress').classList.remove('dragging');
+    const t = Math.round(S.dragRatio * (S.st ? S.st.duration : 0));
+    if (S.st) S.st.time = t;
+    act('seek', t);
+    render();
+  };
+  track.addEventListener('pointerup', endDrag);
+  track.addEventListener('pointercancel', endDrag);
+
+  // ── поиск ────────────────────────────────────────────────────────────────
+  let reqId = 0;
+  let typeTimer = 0;
+  function openSearch() {
+    app.classList.add('show-search');
+    $('viewSearch').setAttribute('aria-hidden', 'false');
+    $('viewNp').setAttribute('aria-hidden', 'true');
+    setTimeout(() => $('q').focus(), 260);
+  }
+  function closeSearch() {
+    app.classList.remove('show-search');
+    $('viewSearch').setAttribute('aria-hidden', 'true');
+    $('viewNp').setAttribute('aria-hidden', 'false');
+  }
+  function status(text, spin) {
+    const el = $('searchStatus');
+    el.textContent = '';
+    if (!text) return;
+    if (spin) el.insertAdjacentHTML('beforeend', '<div class="paw-spin"><svg viewBox="0 0 20 20"><ellipse cx="10" cy="13" rx="5" ry="4.2"/><circle cx="4.6" cy="7.6" r="2.2"/><circle cx="10" cy="5.2" r="2.3"/><circle cx="15.4" cy="7.6" r="2.2"/></svg></div>');
+    el.appendChild(document.createTextNode(text));
+  }
+  function doSearch(q) {
+    q = (q || '').trim();
+    if (q.length < 2) return;
+    reqId += 1;
+    $('results').textContent = '';
+    status('Ищу…', true);
+    invoke('search', { query: q, req: reqId }).catch(() => status('Движок ещё не готов — попробуй через пару секунд'));
+    const my = reqId;
+    setTimeout(() => { if (my === reqId && !$('results').children.length && $('searchStatus').textContent === 'Ищу…') status('YouTube Music долго отвечает… 🙈'); }, 12000);
+  }
+  function renderResults(items) {
+    const list = $('results');
+    list.textContent = '';
+    if (!items.length) { status('Ничего не нашлось. Попробуй по-другому ✦'); return; }
+    status('');
+    items.forEach((it, i) => {
+      const li = document.createElement('li');
+      const b = document.createElement('button');
+      b.className = 'result';
+      b.style.setProperty('--i', String(i));
+      b.dataset.vid = it.videoId;
+      const img = document.createElement('img');
+      img.alt = '';
+      img.loading = 'lazy';
+      if (it.thumb) img.src = it.thumb;
+      const t = document.createElement('div');
+      t.className = 'r-t';
+      const tt = document.createElement('div');
+      tt.className = 'r-title';
+      tt.textContent = it.title;
+      const sub = document.createElement('div');
+      sub.className = 'r-sub';
+      sub.textContent = [it.artist, it.duration].filter(Boolean).join(' · ');
+      t.append(tt, sub);
+      b.append(img, t);
+      b.addEventListener('click', () => playItem(it));
+      li.appendChild(b);
+      list.appendChild(li);
+    });
+    render();
+  }
+  function playItem(it) {
+    S.pending = { videoId: it.videoId, title: it.title, artist: it.artist, art: bigArt(it.thumb) };
+    S.justSkipped = true;
+    invoke('play_track', { videoId: it.videoId }).catch(() => toast('Не получилось включить трек', 2500));
+    closeSearch();
+    swoosh('next');
+    render();
+  }
+  $('btnOpenSearch').addEventListener('click', openSearch);
+  $('btnBack').addEventListener('click', closeSearch);
+  $('q').addEventListener('keydown', (e) => { if (e.key === 'Enter') { clearTimeout(typeTimer); doSearch(e.target.value); } });
+  $('q').addEventListener('input', (e) => {
+    clearTimeout(typeTimer);
+    const v = e.target.value;
+    typeTimer = setTimeout(() => doSearch(v), 550);
+  });
+  $('chips').addEventListener('click', (e) => {
+    const c = e.target.closest('.chip');
+    if (!c) return;
+    $('q').value = c.textContent;
+    doSearch(c.dataset.q);
+  });
+
+  // ── настройки ────────────────────────────────────────────────────────────
+  function openSheet() { $('sheetBg').hidden = false; $('sheet').classList.add('open'); $('sheet').setAttribute('aria-hidden', 'false'); }
+  function closeSheet() { $('sheet').classList.remove('open'); $('sheet').setAttribute('aria-hidden', 'true'); $('sheetBg').hidden = true; }
+  $('btnSettings').addEventListener('click', openSheet);
+  $('sheetBg').addEventListener('click', closeSheet);
+  let volTimer = 0;
+  $('vol').addEventListener('input', (e) => {
+    S.volTouch = Date.now();
+    clearTimeout(volTimer);
+    const v = Number(e.target.value) / 100;
+    volTimer = setTimeout(() => act('volume', v), 60);
+  });
+  $('optManga').addEventListener('change', (e) => { prefs.manga = e.target.checked; savePrefs(); applyPrefs(); });
+  $('optSfx').addEventListener('change', (e) => { prefs.sfx = e.target.checked; savePrefs(); applyPrefs(); });
+  $('swatches').addEventListener('click', (e) => {
+    const b = e.target.closest('.sw');
+    if (!b) return;
+    prefs.accent = b.dataset.c; savePrefs(); applyPrefs();
+  });
+  $('btnLogin').addEventListener('click', () => {
+    invoke('show_youtube').catch(() => {});
+    closeSheet();
+    toast('Окно YouTube Music открыто. Войди в аккаунт и закрой его крестиком ✦', 4200);
+  });
+
+  // ── обновления ───────────────────────────────────────────────────────────
+  let toastTimer = 0;
+  function toast(text, ms, withButton) {
+    clearTimeout(toastTimer);
+    $('toastText').textContent = text;
+    $('toastBtn').hidden = !withButton;
+    $('toastBar').hidden = true;
+    const t = $('toast');
+    t.hidden = false;
+    restart(t, 'show');
+    if (ms) toastTimer = setTimeout(() => { t.hidden = true; }, ms);
+  }
+  function offerUpdate(info) {
+    if (!info) return;
+    toast(`Вышла новая версия ${info.version} ✦`, 0, true);
+  }
+  $('toastBtn').addEventListener('click', () => {
+    $('toastBtn').hidden = true;
+    $('toastText').textContent = 'Скачиваю обновление…';
+    $('toastBar').hidden = false;
+    invoke('install_update').catch((e) => toast('Не получилось обновиться: ' + e, 5000));
+  });
+  $('btnCheckUpd').addEventListener('click', () => {
+    $('btnCheckUpd').textContent = 'Проверяю…';
+    invoke('check_update')
+      .then((info) => { if (info) { closeSheet(); offerUpdate(info); } else toast('У тебя последняя версия ✦', 2500); })
+      .catch(() => toast('Не получилось проверить обновления', 3000))
+      .finally(() => { $('btnCheckUpd').textContent = 'Проверить обновления'; });
+  });
+
+  // ── окно ─────────────────────────────────────────────────────────────────
+  const win = () => (TAURI && TAURI.window ? TAURI.window.getCurrentWindow() : null);
+  $('wMin').addEventListener('click', () => { const w = win(); if (w) w.minimize(); });
+  $('wClose').addEventListener('click', () => { const w = win(); if (w) w.close(); });
+  $('btnRetry').addEventListener('click', () => {
+    $('btnRetry').hidden = true;
+    $('loadingText').textContent = 'Подключаюсь к YouTube Music…';
+    invoke('reload_engine').catch(() => {});
+    armLoadingTimeout();
+  });
+  let loadTimer = 0;
+  function armLoadingTimeout() {
+    clearTimeout(loadTimer);
+    loadTimer = setTimeout(() => {
+      if (S.ready) return;
+      $('loadingText').textContent = 'YouTube Music не открывается. Проверь интернет 🙈';
+      $('btnRetry').hidden = false;
+    }, 25000);
+  }
+
+  document.addEventListener('keydown', (e) => {
+    const typing = e.target && (e.target.tagName === 'INPUT');
+    if (e.key === 'Escape') { if ($('sheet').classList.contains('open')) closeSheet(); else closeSearch(); return; }
+    if ((e.ctrlKey && e.key.toLowerCase() === 'f') || (!typing && e.key === '/')) { e.preventDefault(); openSearch(); return; }
+    if (typing) return;
+    if (e.code === 'Space') { e.preventDefault(); $('btnPlay').click(); }
+    else if (e.key === 'ArrowRight' && e.ctrlKey) $('btnNext').click();
+    else if (e.key === 'ArrowLeft' && e.ctrlKey) $('btnPrev').click();
+    else if (e.key === 'ArrowRight' && S.st && S.st.duration) act('seek', Math.min(S.st.duration, (S.st.time || 0) + 5));
+    else if (e.key === 'ArrowLeft' && S.st && S.st.duration) act('seek', Math.max(0, (S.st.time || 0) - 5));
+  });
+
+  // ── связь с Rust ─────────────────────────────────────────────────────────
+  listen('melo://state', onState);
+  listen('melo://event', (ev) => {
+    if (!ev) return;
+    if (ev.type === 'search' && ev.req === reqId) {
+      if (ev.error && !(ev.items || []).length) status('Поиск не ответил. Попробуй ещё раз');
+      else renderResults(ev.items || []);
+    }
+  });
+  listen('melo://update', offerUpdate);
+  listen('melo://update-progress', (p) => {
+    if (!p) return;
+    const pct = p.total ? Math.min(100, (p.got / p.total) * 100) : 50;
+    $('toastFill').style.width = pct.toFixed(0) + '%';
+    if (pct >= 100) $('toastText').textContent = 'Устанавливаю… приложение перезапустится ✦';
+  });
+  invoke('app_version').then((v) => { $('verText').textContent = 'Версия ' + v; }).catch(() => {});
+
+  applyPrefs();
+  render();
+  armLoadingTimeout();
+
+  // для автотестов и отладки
+  window.__meloUi = { openSearch, closeSearch, doSearch, openSheet, closeSheet, onState, burst, swoosh, hearts, S };
+})();

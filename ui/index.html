@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Melo</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&amp;family=M+PLUS+Rounded+1c:wght@500;800&amp;display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="app" id="app">
+
+  <div class="titlebar" data-tauri-drag-region>
+    <div class="brand" data-tauri-drag-region><span class="brand-jp" data-tauri-drag-region>メロ</span>Melo</div>
+    <div class="win-btns">
+      <button class="win-btn" id="wMin" aria-label="Свернуть"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12"/></svg></button>
+      <button class="win-btn" id="wClose" aria-label="Спрятать в трей"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg></button>
+    </div>
+  </div>
+
+  <main class="views">
+    <!-- ── Сейчас играет ── -->
+    <section class="view np" id="viewNp">
+      <header class="np-head">
+        <button class="icon-btn" id="btnSettings" aria-label="Настройки"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M5.5 18.5l1.7-1.7M16.8 7.2l1.7-1.7"/></svg></button>
+        <div class="np-label"><div class="eq" id="eq" aria-hidden="true"><i></i><i></i><i></i><i></i></div><span>СЕЙЧАС ИГРАЕТ</span></div>
+        <button class="icon-btn" id="btnOpenSearch" aria-label="Поиск"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg></button>
+      </header>
+
+      <div class="cover" id="cover">
+        <div class="panel">
+          <svg class="lines" id="lines" viewBox="0 0 342 330" aria-hidden="true"><path id="linesPath"/></svg>
+          <div class="tone tone-a"></div>
+          <div class="tone tone-b"></div>
+          <div class="bubble" id="bubble">
+            <div class="bubble-fill" id="bubbleFill">
+              <img id="art" alt="" hidden>
+              <div class="bubble-text" id="bubbleText"><span class="jp">メロ</span><span class="en">MELO</span></div>
+            </div>
+            <svg class="bubble-line" viewBox="0 0 342 330" aria-hidden="true"><path id="bubblePath"/></svg>
+          </div>
+        </div>
+        <span class="sfx sfx-r" id="sfxNext">シュッ</span>
+        <span class="sfx sfx-l" id="sfxPrev">シュッ</span>
+      </div>
+
+      <div class="info">
+        <div class="title-row">
+          <div class="titles">
+            <div class="title-clip" id="titleClip"><div class="title" id="title">Найди музыку</div></div>
+            <div class="artist" id="artist">Нажми на лупу наверху</div>
+          </div>
+          <div class="like-wrap">
+            <div class="hearts" id="hearts" aria-hidden="true"></div>
+            <span class="sfx sfx-doki" id="sfxDoki">ドキッ</span>
+            <button class="icon-btn like" id="btnLike" aria-label="Нравится" aria-pressed="false"><span class="ico" id="likeIco"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-8-4.9-8-10.7A4.6 4.6 0 0 1 12 7.2a4.6 4.6 0 0 1 8 3.1C20 16.1 12 21 12 21z"/></svg></span></button>
+          </div>
+        </div>
+        <div class="progress" id="progress">
+          <div class="track" id="track">
+            <div class="rail"></div>
+            <div class="fill" id="fill"></div>
+            <div class="paw" id="paw"><svg viewBox="0 0 20 20" aria-hidden="true"><ellipse cx="10" cy="13" rx="5" ry="4.2"/><circle cx="4.6" cy="7.6" r="2.2"/><circle cx="10" cy="5.2" r="2.3"/><circle cx="15.4" cy="7.6" r="2.2"/></svg></div>
+          </div>
+          <div class="times"><span id="tCur">0:00</span><span id="tDur">0:00</span></div>
+        </div>
+      </div>
+
+      <div class="controls">
+        <div class="ctl">
+          <button class="icon-btn" id="btnShuffle" aria-label="Перемешать очередь"><span class="ico" id="shufIco"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h3.5c3 0 4.5 10 8 10H20M4 17h3.5c3 0 4.5-10 8-10H20M17 4l3 3-3 3M17 14l3 3-3 3"/></svg></span></button>
+        </div>
+        <div class="ctl">
+          <svg class="dash dash-l" id="dashPrev" viewBox="0 0 30 30" aria-hidden="true"><path d="M2 8h14M6 15h20M2 22h12"/></svg>
+          <button class="icon-btn big" id="btnPrev" aria-label="Предыдущий трек"><span class="ico" id="prevIco"><svg viewBox="0 0 24 24" class="solid" aria-hidden="true"><g transform="translate(24 0) scale(-1 1)"><path d="M5 6.2v11.6a1 1 0 0 0 1.55.83l8.4-5.8a1 1 0 0 0 0-1.66l-8.4-5.8A1 1 0 0 0 5 6.2z"/><rect x="16.6" y="5" width="2.8" height="14" rx="1.4"/></g></svg></span></button>
+        </div>
+        <div class="play-wrap" id="playWrap">
+          <svg class="ears" viewBox="0 0 96 30" aria-hidden="true">
+            <g class="ear" style="animation-delay:.3s"><path class="ear-o" d="M14 30L20 4L40 22Z"/><path class="ear-i" d="M21.5 24L24 12.5L32 19.5"/></g>
+            <g class="ear" style="animation-delay:1.4s"><path class="ear-o" d="M82 30L76 4L56 22Z"/><path class="ear-i" d="M74.5 24L72 12.5L64 19.5"/></g>
+          </svg>
+          <svg class="burst" id="burst" viewBox="0 0 150 150" aria-hidden="true"><path id="burstPath"/></svg>
+          <svg class="spark s1" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0Q9 7 16 8Q9 9 8 16Q7 9 0 8Q7 7 8 0Z"/></svg>
+          <svg class="spark s2" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0Q9 7 16 8Q9 9 8 16Q7 9 0 8Q7 7 8 0Z"/></svg>
+          <svg class="spark s3" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0Q9 7 16 8Q9 9 8 16Q7 9 0 8Q7 7 8 0Z"/></svg>
+          <button class="play" id="btnPlay" aria-label="Играть">
+            <span class="ico" id="playIco">
+              <svg class="i-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.6v12.8a1 1 0 0 0 1.53.85l10.1-6.4a1 1 0 0 0 0-1.7L9.53 4.75A1 1 0 0 0 8 5.6z"/></svg>
+              <svg class="i-pause" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1.6"/><rect x="14" y="5" width="4" height="14" rx="1.6"/></svg>
+            </span>
+          </button>
+        </div>
+        <div class="ctl">
+          <button class="icon-btn big" id="btnNext" aria-label="Следующий трек"><span class="ico" id="nextIco"><svg viewBox="0 0 24 24" class="solid" aria-hidden="true"><path d="M5 6.2v11.6a1 1 0 0 0 1.55.83l8.4-5.8a1 1 0 0 0 0-1.66l-8.4-5.8A1 1 0 0 0 5 6.2z"/><rect x="16.6" y="5" width="2.8" height="14" rx="1.4"/></svg></span></button>
+          <svg class="dash" id="dashNext" viewBox="0 0 30 30" aria-hidden="true"><path d="M2 8h14M6 15h20M2 22h12"/></svg>
+        </div>
+        <div class="ctl">
+          <button class="icon-btn" id="btnRepeat" aria-label="Повтор" aria-pressed="false"><span class="ico" id="repIco"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 11V9a3 3 0 0 1 3-3h11M16 3l3 3-3 3M19 13v2a3 3 0 0 1-3 3H5M8 21l-3-3 3-3"/></svg></span><span class="rep-one" id="repOne">1</span></button>
+          <span class="dot" id="repDot"></span>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── Поиск ── -->
+    <section class="view search" id="viewSearch" aria-hidden="true">
+      <div class="speed" aria-hidden="true"></div>
+      <header class="search-head">
+        <button class="icon-btn" id="btnBack" aria-label="Назад к плееру"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+        <label class="search-box">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg>
+          <input id="q" type="search" placeholder="Трек, артист или альбом" autocomplete="off" spellcheck="false" aria-label="Поиск музыки">
+        </label>
+      </header>
+      <div class="chips" id="chips">
+        <button class="chip" data-q="anime opening">Аниме-опенинги</button>
+        <button class="chip" data-q="lofi hip hop">Lo-fi</button>
+        <button class="chip" data-q="j-pop hits">J-pop</button>
+        <button class="chip" data-q="phonk">Phonk</button>
+        <button class="chip" data-q="vocaloid">Vocaloid</button>
+        <button class="chip" data-q="city pop">City pop</button>
+      </div>
+      <div class="results-wrap">
+        <div class="status" id="searchStatus"></div>
+        <ol class="results" id="results"></ol>
+      </div>
+      <div class="mini" id="mini" hidden>
+        <img id="miniArt" alt="">
+        <div class="mini-t"><div class="mini-title" id="miniTitle"></div><div class="mini-artist" id="miniArtist"></div></div>
+        <button class="icon-btn" id="miniPlay" aria-label="Играть">
+          <svg class="i-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.6v12.8a1 1 0 0 0 1.53.85l10.1-6.4a1 1 0 0 0 0-1.7L9.53 4.75A1 1 0 0 0 8 5.6z"/></svg>
+          <svg class="i-pause" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1.6"/><rect x="14" y="5" width="4" height="14" rx="1.6"/></svg>
+        </button>
+      </div>
+    </section>
+  </main>
+
+  <!-- ── Настройки ── -->
+  <div class="sheet-bg" id="sheetBg" hidden></div>
+  <section class="sheet" id="sheet" aria-hidden="true" aria-label="Настройки">
+    <div class="sheet-grip"></div>
+    <h2 class="sheet-title">Настройки <span class="jp">設定</span></h2>
+    <div class="row"><label for="vol">Громкость</label><input type="range" id="vol" min="0" max="100" step="1" value="100"></div>
+    <div class="row"><span>Акцент</span>
+      <div class="swatches" id="swatches">
+        <button class="sw" data-c="#F2F0EB" style="background:#F2F0EB" aria-label="Белый"></button>
+        <button class="sw" data-c="#FF8FC8" style="background:#FF8FC8" aria-label="Розовый"></button>
+        <button class="sw" data-c="#B9A7FF" style="background:#B9A7FF" aria-label="Лавандовый"></button>
+        <button class="sw" data-c="#7FE3FF" style="background:#7FE3FF" aria-label="Голубой"></button>
+      </div>
+    </div>
+    <label class="row"><span>Обложки в стиле манги</span><input type="checkbox" id="optManga" checked></label>
+    <label class="row"><span>Звуки манги «シュッ» и «ドキッ»</span><input type="checkbox" id="optSfx" checked></label>
+    <button class="row-btn" id="btnLogin">Войти в YouTube Music</button>
+    <div class="row"><span id="verText">Версия —</span><button class="mini-btn" id="btnCheckUpd">Проверить обновления</button></div>
+  </section>
+
+  <!-- ── Уведомления ── -->
+  <div class="toast" id="toast" hidden>
+    <div class="toast-text" id="toastText"></div>
+    <button class="mini-btn" id="toastBtn" hidden>Обновить</button>
+    <div class="toast-bar" id="toastBar" hidden><div id="toastFill"></div></div>
+  </div>
+
+  <!-- ── Подключение ── -->
+  <div class="loading" id="loading">
+    <div class="paw-spin" aria-hidden="true"><svg viewBox="0 0 20 20"><ellipse cx="10" cy="13" rx="5" ry="4.2"/><circle cx="4.6" cy="7.6" r="2.2"/><circle cx="10" cy="5.2" r="2.3"/><circle cx="15.4" cy="7.6" r="2.2"/></svg></div>
+    <div class="loading-text" id="loadingText">Подключаюсь к YouTube Music…</div>
+    <button class="mini-btn" id="btnRetry" hidden>Попробовать ещё раз</button>
+  </div>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

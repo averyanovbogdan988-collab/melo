@@ -1,0 +1,53 @@
+# Melo — контекст для Claude Code
+
+Пользователь пишет по-русски: отвечай по-русски и коротко.
+
+## Что это
+Melo — плеер YouTube Music без рекламы для Windows и Linux (CachyOS) на Rust + Tauri 2.
+Играет в фоне (трей), понимает медиаклавиши, интерфейс — чёрно-белая манга с анимациями.
+Обновляется сам через GitHub Releases.
+
+## Как устроено
+- Скрытое окно `engine` открывает https://music.youtube.com/ со скриптом `src-tauri/src/engine.js`
+  (initialization_script). Скрипт вырезает рекламу из ответов плеера (`adPlacements`, `playerAds`, `adSlots`),
+  держит страницу «видимой», сам закрывает «Вы ещё здесь?», ищет песни через InnerTube (`/youtubei/v1/search`)
+  и отдаёт состояние через `window.__meloEngine`.
+- У окна `engine` специально **нет прав IPC** (capabilities только у `main`): сайт YouTube не может вызвать Rust.
+  Rust раз в 400 мс забирает `__meloEngine.drain()` через `eval_with_callback`, а команды шлёт через `eval`.
+  Не выдавай окну `engine` никаких прав.
+- Интерфейс — окно `main`, папка `ui/` (`index.html`, `style.css`, `app.js`), `withGlobalTauri`.
+  События: `melo://state`, `melo://event`, `melo://update`, `melo://update-progress`.
+  Команды: `player`, `play_track`, `search`, `show_youtube`, `reload_engine`, `app_version`, `check_update`, `install_update`.
+- `src-tauri/src/lib.rs` — окна, трей, опрос движка, обновления. `src-tauri/src/media.rs` — медиаклавиши
+  (souvlaki: SMTC на Windows, MPRIS на Linux). Крестик прячет окно в трей, выход — через меню трея.
+- YouTube Music часто меняет вёрстку: селекторы плеера (`ytmusic-player-bar`, `#movie_player` и др.) — в `engine.js`.
+- Стиль: чёрный фон, манга, кошачьи ушки, вспышки, «シュッ», «ドキッ», лапка на перемотке.
+  Чужих персонажей и логотипов не рисуем.
+
+## Разработка
+- Нужны Rust (stable) и Node.js 22+. На Windows ещё Microsoft C++ Build Tools («Разработка классических
+  приложений на C++») и WebView2 (в Windows 10/11 уже есть). На Linux — пакеты из `.github/workflows/release.yml`.
+- `npm install`, затем `npm run dev`. Сборка: `npm run build`.
+- `MELO_ENGINE_URL` — открыть в движке другой адрес (например, мок YouTube Music).
+  В debug-сборке `MELO_TEST_JS_FILE` — выполнить JS из файла в окне `main` через 3 с.
+
+## Выпуск обновлений
+- Workflow «Выпустить Melo» (`.github/workflows/release.yml`) запускается вручную с номером версии:
+  черновик релиза → сборка Windows (NSIS) и Linux (AppImage) по очереди → публикация.
+  Приложение читает `latest.json` из последнего релиза и обновляется само.
+- Номер версии каждый раз больше прошлого. В файлах версию менять не нужно: её ставит `scripts/prepare-release.mjs`.
+- Открытый ключ обновлений лежит в `plugins.updater.pubkey` в `src-tauri/tauri.conf.json`.
+  Секретный ключ хранится в секрете репозитория `TAURI_SIGNING_PRIVATE_KEY`, а его копия у пользователя —
+  **рядом с проектом**: `../melo-secret-key.txt`.
+- **Никогда** не копируй секретный ключ в проект, не коммить его и не выводи его содержимое.
+  Пароль ключа `melo-updater` не секретный: он стоит в workflow по умолчанию.
+- Через GitHub CLI:
+  `gh secret set TAURI_SIGNING_PRIVATE_KEY < ../melo-secret-key.txt`,
+  `gh workflow run release.yml -f version=1.0.0`, `gh run watch`.
+
+## Репозиторий
+- https://github.com/averyanovbogdan988-collab/melo — публичный (иначе приложение не скачает обновления),
+  ветка `main`, владелец — сам пользователь.
+- Первый раз: `git init -b main`, коммит, `git remote add origin https://github.com/averyanovbogdan988-collab/melo.git`,
+  `git push -u origin main`. Если в репозитории уже есть файлы, спроси пользователя, прежде чем что-то перезаписывать.
+- Блокировка рекламы нарушает правила YouTube: для входа в приложении лучше не основной аккаунт.

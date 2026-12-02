@@ -1,0 +1,127 @@
+name: Выпустить Melo
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Номер версии, например 1.0.1 (каждый раз больше прошлого)'
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Черновик релиза
+    runs-on: ubuntu-latest
+    outputs:
+      id: ${{ steps.create.outputs.id }}
+    steps:
+      - name: Проверить версию и ключ
+        env:
+          VERSION: ${{ inputs.version }}
+          KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          echo "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "::error::Версия должна быть вида 1.2.3"; exit 1; }
+          [ -n "$KEY" ] || { echo "::error::Нет секрета TAURI_SIGNING_PRIVATE_KEY: Settings → Secrets and variables → Actions → New repository secret"; exit 1; }
+
+      - name: Создать черновик (или взять прошлый, если сборка не удалась)
+        id: create
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          find_release() {
+            gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+              --jq ".[] | select(.tag_name==\"v$VERSION\") | \"\(.id) \(.draft)\"" | head -n1
+          }
+          found=$(find_release)
+          if [ -n "$found" ]; then
+            read -r id draft <<< "$found"
+            [ "$draft" = "true" ] || { echo "::error::Версия $VERSION уже выпущена — возьми номер больше"; exit 1; }
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$id" -f target_commitish="$GITHUB_SHA" > /dev/null
+            for a in $(gh api "repos/$GITHUB_REPOSITORY/releases/$id/assets?per_page=100" --jq '.[].id'); do
+              gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/assets/$a"
+            done
+          else
+            gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+              --title "Melo $VERSION" --notes "Обновление Melo $VERSION" --draft
+            read -r id _ <<< "$(find_release)"
+          fi
+          [ -n "$id" ] || { echo "::error::Не удалось создать релиз"; exit 1; }
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Сборка (${{ matrix.name }})
+    needs: release
+    strategy:
+      fail-fast: false
+      # по очереди: обе сборки дописывают свои строки в один latest.json
+      max-parallel: 1
+      matrix:
+        include:
+          - name: Windows
+            os: windows-latest
+            args: '--bundles nsis'
+          - name: Linux
+            os: ubuntu-22.04
+            args: '--bundles appimage'
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Системные библиотеки (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf \
+            libgstreamer1.0-dev gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
+            gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly gstreamer1.0-libav
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+
+      - run: npm ci
+
+      - name: Версия и ключ обновлений
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
+          PUBKEY: ${{ vars.UPDATER_PUBKEY }}
+          REPO: ${{ github.repository }}
+          KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          node scripts/prepare-release.mjs
+          # ключ кладём в файл без пробелов и переносов: лишний перенос строки ломает подпись
+          printf '%s' "$KEY" | tr -d '[:space:]' > "$RUNNER_TEMP/melo.key"
+          echo "TAURI_SIGNING_PRIVATE_KEY=$RUNNER_TEMP/melo.key" >> "$GITHUB_ENV"
+
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Пароль ключа не секретный: сам ключ лежит только в секрете репозитория.
+          # Если делался свой ключ со своим паролем — добавь секрет TAURI_SIGNING_PRIVATE_KEY_PASSWORD.
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || 'melo-updater' }}
+        with:
+          releaseId: ${{ needs.release.outputs.id }}
+          args: ${{ matrix.args }}
+
+  publish:
+    name: Опубликовать
+    needs: [release, build]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Сделать релиз последним — приложения увидят обновление
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ID: ${{ needs.release.outputs.id }}
+        run: |
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$ID" -F draft=false -f make_latest=true > /dev/null
+          gh api "repos/$GITHUB_REPOSITORY/releases/$ID/assets" --jq '.[].name'
