@@ -44,9 +44,10 @@ jobs:
               gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/assets/$a"
             done
           else
-            gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-              --title "Melo $VERSION" --notes "Обновление Melo $VERSION" --draft
-            read -r id _ <<< "$(find_release)"
+            # id берём из ответа: новый черновик появляется в списке релизов не сразу
+            id=$(gh api -X POST "repos/$GITHUB_REPOSITORY/releases" -f tag_name="v$VERSION" \
+              -f target_commitish="$GITHUB_SHA" -f name="Melo $VERSION" \
+              -f body="Обновление Melo $VERSION" -F draft=true --jq .id)
           fi
           [ -n "$id" ] || { echo "::error::Не удалось создать релиз"; exit 1; }
           echo "id=$id" >> "$GITHUB_OUTPUT"
