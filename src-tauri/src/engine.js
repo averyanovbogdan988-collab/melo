@@ -546,9 +546,10 @@
     } else if (next) {
       body = { continuation: next.slice(1) };
     }
+    var who = { loggedIn: !!cfg('LOGGED_IN'), signed: /(?:^|;\s*)(?:SAPISID|__Secure-3PAPISID)=/.test(document.cookie) };
     api('browse', body, query)
-      .then(function (j) { E.ev.push({ type: 'browse', req: req, more: !!next, page: parsePage(j) }); })
-      .catch(function (e) { E.ev.push({ type: 'browse', req: req, more: !!next, error: String(e) }); });
+      .then(function (j) { E.ev.push({ type: 'browse', req: req, more: !!next, who: who, page: parsePage(j) }); })
+      .catch(function (e) { E.ev.push({ type: 'browse', req: req, more: !!next, who: who, error: String(e) }); });
   }
 
   // Держим страницу «живой» в фоне (Chromium не замораживает вкладку с открытым Web Lock)

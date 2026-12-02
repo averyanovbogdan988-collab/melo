@@ -119,15 +119,28 @@ fn handle_poll(app: &AppHandle, raw: &str) {
     if let Some(events) = v.get("ev").and_then(Value::as_array) {
         for ev in events {
             #[cfg(debug_assertions)]
-            eprintln!(
-                "[melo] событие движка: {} ({} шт.) {}",
-                ev.get("type").and_then(Value::as_str).unwrap_or("?"),
-                ev.get("items")
-                    .or_else(|| ev.pointer("/page/sections"))
+            {
+                let sections: Vec<String> = ev
+                    .pointer("/page/sections")
                     .and_then(Value::as_array)
-                    .map_or(0, |a| a.len()),
-                ev.get("error").and_then(Value::as_str).unwrap_or("")
-            );
+                    .map(|a| {
+                        a.iter()
+                            .map(|s| {
+                                let n = s.get("items").and_then(Value::as_array).map_or(0, |i| i.len());
+                                format!("{}:{n}", s.get("title").and_then(Value::as_str).unwrap_or(""))
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                eprintln!(
+                    "[melo] событие движка: {} ({} шт.) {} {} {}",
+                    ev.get("type").and_then(Value::as_str).unwrap_or("?"),
+                    ev.get("items").and_then(Value::as_array).map_or(sections.len(), |a| a.len()),
+                    ev.get("who").map(Value::to_string).unwrap_or_default(),
+                    sections.join(" | "),
+                    ev.get("error").and_then(Value::as_str).unwrap_or("")
+                );
+            }
             let _ = app.emit_to("main", "melo://event", ev.clone());
         }
     }
