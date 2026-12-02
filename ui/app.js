@@ -585,7 +585,8 @@
   function login() {
     invoke('show_youtube').catch(() => {});
     closeSheet();
-    toast('Окно YouTube Music открыто. Войди в аккаунт и закрой его крестиком ✦', 4200);
+    const android = document.documentElement.classList.contains('android');
+    toast(android ? 'Войди в аккаунт Google — окно закроется само ✦' : 'Окно YouTube Music открыто. Войди в аккаунт и закрой его крестиком ✦', 4200);
   }
   $('btnLogin').addEventListener('click', login);
 

@@ -116,6 +116,40 @@ jobs:
           releaseId: ${{ needs.release.outputs.id }}
           args: ${{ matrix.args }}
 
+  android:
+    name: Сборка (Android)
+    needs: release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Собрать, подписать и выложить APK
+        env:
+          VERSION: ${{ inputs.version }}
+          KEYSTORE: ${{ secrets.MELO_ANDROID_KEYSTORE }}
+          GH_TOKEN: ${{ github.token }}
+          ID: ${{ needs.release.outputs.id }}
+        run: |
+          if [ -z "$KEYSTORE" ]; then
+            echo "::warning::Нет секрета MELO_ANDROID_KEYSTORE — версия для Android не собирается"
+            exit 0
+          fi
+          printf '%s' "$KEYSTORE" | tr -d '[:space:]' | base64 -d > "$RUNNER_TEMP/melo.jks"
+          IFS=. read -r major minor patch <<< "$VERSION"
+          # Пароль ключа не секретный: сам ключ лежит только в секрете репозитория
+          export MELO_VERSION="$VERSION" MELO_VERSION_CODE=$((major * 10000 + minor * 100 + patch))
+          export MELO_KEYSTORE="$RUNNER_TEMP/melo.jks" MELO_KEYSTORE_PASSWORD="melo-android"
+          cd android && chmod +x gradlew && ./gradlew assembleRelease --console=plain
+          apk="$RUNNER_TEMP/Melo_${VERSION}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$apk"
+          curl -sSf -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Content-Type: application/vnd.android.package-archive" \
+            --data-binary @"$apk" "https://uploads.github.com/repos/$GITHUB_REPOSITORY/releases/$ID/assets?name=Melo_${VERSION}.apk" > /dev/null
+
   publish:
     name: Опубликовать
     needs: [release, build]

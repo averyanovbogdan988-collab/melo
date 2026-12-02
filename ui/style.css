@@ -140,6 +140,10 @@ svg { display: block; }
 .next-card svg { width: 20px; height: 20px; flex-shrink: 0; fill: none; stroke: var(--muted); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 /* в невысоком окне карточка «Далее» не влезает — чуть уменьшаем обложку */
 @media (max-height: 790px) { .cover { zoom: .86; } }
+@media (max-height: 700px) { .cover { zoom: .74; } }
+/* телефон: узкий экран и нет кнопок окна */
+@media (max-width: 389px) { .np { padding-left: 14px; padding-right: 14px; } .cover { zoom: .88; } }
+.android .win-btns { display: none; }
 
 .ico.pop { animation: pop .45s var(--ease-pop); }
 .ico.spin { animation: spin .6s cubic-bezier(.4, 1.4, .5, 1); }

@@ -36,6 +36,21 @@ Melo — плеер YouTube Music без рекламы для Windows и Linux 
 - Стиль: чёрный фон, манга, кошачьи ушки, вспышки, «シュッ», «ドキッ», лапка на перемотке.
   Чужих персонажей и логотипов не рисуем.
 
+## Android (`android/`)
+- Java без Kotlin и без androidx, кроме `androidx.webkit`. Интерфейс общий: Gradle-задача `copyMeloAssets` берёт `../ui`
+  и `../src-tauri/src/engine.js`, в `index.html` вставляет `android.js` — мост, который подменяет `window.__TAURI__`
+  (`core.invoke` → `MeloNative.invoke`, события → `__meloAndroid.emit`). `app.js` для Android не меняется.
+- `Engine` — скрытый WebView с music.youtube.com (UA версии для ПК, `engine.js` через `addDocumentStartJavaScript`),
+  опрос `drain()` раз в 400 мс. Лежит под интерфейсом в окне и переживает закрытие окна.
+- `PlayerService` — foreground-служба `mediaPlayback` + `MediaSession`: фон, шторка, кнопки наушников.
+  Стартует, когда музыка заиграла. С громкостью 0 Chromium ставит скрытое видео на паузу — это нормально.
+- `LoginActivity` — вход Google обычной страницей (UA не подменяем), cookies общие с движком.
+- Обновления: последний релиз на GitHub с `.apk` → DownloadManager → установщик Android.
+- Подпись: секрет `MELO_ANDROID_KEYSTORE` (base64 файла `../melo-android.jks`), пароль `melo-android` не секретный.
+  Ключ не менять: иначе телефон не примет обновление поверх.
+- Проверка: эмулятор `play34` (`emulator -avd play34 -no-window -no-audio`), в debug-сборке WebView открыт
+  для DevTools (`adb forward tcp:9222 localabstract:webview_devtools_remote_<pid>`), лог — `adb logcat -s melo`.
+
 ## Разработка
 - Нужны Rust (stable) и Node.js 22+. На Windows ещё Microsoft C++ Build Tools («Разработка классических
   приложений на C++») и WebView2 (в Windows 10/11 уже есть). На Linux — пакеты из `.github/workflows/release.yml`.
