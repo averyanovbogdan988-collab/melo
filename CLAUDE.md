@@ -17,7 +17,15 @@ Melo — плеер YouTube Music без рекламы для Windows и Linux 
   Не выдавай окну `engine` никаких прав.
 - Интерфейс — окно `main`, папка `ui/` (`index.html`, `style.css`, `app.js`), `withGlobalTauri`.
   События: `melo://state`, `melo://event`, `melo://update`, `melo://update-progress`.
-  Команды: `player`, `play_track`, `search`, `show_youtube`, `reload_engine`, `app_version`, `check_update`, `install_update`.
+  Команды: `player`, `play_track` (трек и/или плейлист), `search`, `browse`, `show_youtube`, `reload_engine`,
+  `app_version`, `check_update`, `install_update`.
+- «Моя музыка» (данные аккаунта): `engine.js` подписывает запросы InnerTube так же, как сама страница
+  (`SAPISIDHASH` из cookie `SAPISID`), поэтому `browse` (`FEmusic_home`, `VLLM`, `FEmusic_liked_playlists`,
+  `FEmusic_history`, альбомы `MPRE…`, плейлисты `VL…`, артисты `UC…`) отдаёт данные вошедшего.
+  Ответ приходит событием `browse` с `page {title, sub, thumb, sections[{title, items}], next}`.
+  Полки ищутся по всему ответу (`SHELVES`, `parseItem`, `parseCard`): если YouTube сменит вёрстку — правь там.
+  Проверка без приложения: загрузить `engine.js` в `node:vm` с заглушками `window`/`document`
+  и вызвать `__meloEngine.parsePage` на ответе `/youtubei/v1/browse`.
 - `src-tauri/src/lib.rs` — окна, трей, опрос движка, обновления. `src-tauri/src/media.rs` — медиаклавиши
   (souvlaki: SMTC на Windows, MPRIS на Linux). Крестик прячет окно в трей, выход — через меню трея.
 - YouTube Music часто меняет вёрстку: селекторы плеера (`ytmusic-player-bar`, `#movie_player` и др.) — в `engine.js`.

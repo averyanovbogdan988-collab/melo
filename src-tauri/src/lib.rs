@@ -120,9 +120,13 @@ fn handle_poll(app: &AppHandle, raw: &str) {
         for ev in events {
             #[cfg(debug_assertions)]
             eprintln!(
-                "[melo] событие движка: {} ({} шт.)",
+                "[melo] событие движка: {} ({} шт.) {}",
                 ev.get("type").and_then(Value::as_str).unwrap_or("?"),
-                ev.get("items").and_then(Value::as_array).map_or(0, |a| a.len())
+                ev.get("items")
+                    .or_else(|| ev.pointer("/page/sections"))
+                    .and_then(Value::as_array)
+                    .map_or(0, |a| a.len()),
+                ev.get("error").and_then(Value::as_str).unwrap_or("")
             );
             let _ = app.emit_to("main", "melo://event", ev.clone());
         }
@@ -264,18 +268,50 @@ fn player(app: AppHandle, action: String, value: Option<f64>) -> Result<(), Stri
     Ok(())
 }
 
-#[tauri::command]
-fn play_track(app: AppHandle, video_id: String) -> Result<(), String> {
-    let valid = video_id.len() == 11
-        && video_id
+/// id трека, плейлиста или страницы YouTube: только латиница, цифры, `-` и `_`.
+fn safe_id(s: &str, max: usize) -> bool {
+    !s.is_empty()
+        && s.len() <= max
+        && s
             .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
-    if !valid {
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+/// Включить трек, плейлист или трек внутри плейлиста (тогда очередь — этот плейлист).
+#[tauri::command]
+fn play_track(
+    app: AppHandle,
+    video_id: Option<String>,
+    playlist_id: Option<String>,
+) -> Result<(), String> {
+    let video_id = video_id.unwrap_or_default();
+    let playlist_id = playlist_id.unwrap_or_default();
+    let video_ok = video_id.is_empty() || (video_id.len() == 11 && safe_id(&video_id, 11));
+    let list_ok = playlist_id.is_empty() || safe_id(&playlist_id, 100);
+    if !video_ok || !list_ok || (video_id.is_empty() && playlist_id.is_empty()) {
         return Err("неверный id трека".into());
     }
     if let Some(e) = engine(&app) {
         e.eval(format!(
-            "window.__meloEngine&&window.__meloEngine.play('{video_id}')"
+            "window.__meloEngine&&window.__meloEngine.play('{video_id}','{playlist_id}')"
+        ))
+        .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+/// Страница YouTube Music от имени вошедшего: главная, любимые, плейлисты, история, альбом…
+/// `next` — продолжение длинного списка. Ответ придёт событием `browse`.
+#[tauri::command]
+fn browse(app: AppHandle, req: u32, browse_id: String, next: Option<String>) -> Result<(), String> {
+    let next = next.unwrap_or_default();
+    if !safe_id(&browse_id, 200) || next.len() > 4000 {
+        return Err("неверная страница".into());
+    }
+    let next = serde_json::to_string(&next).map_err(|e| e.to_string())?;
+    if let Some(e) = engine(&app) {
+        e.eval(format!(
+            "window.__meloEngine&&window.__meloEngine.browse({req},'{browse_id}',{next})"
         ))
         .map_err(|e| e.to_string())?;
     }
@@ -435,6 +471,7 @@ pub fn run() {
             player,
             play_track,
             search,
+            browse,
             show_youtube,
             reload_engine,
             app_version,

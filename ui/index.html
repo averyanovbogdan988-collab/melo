@@ -24,7 +24,11 @@
       <header class="np-head">
         <button class="icon-btn" id="btnSettings" aria-label="Настройки"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M5.5 18.5l1.7-1.7M16.8 7.2l1.7-1.7"/></svg></button>
         <div class="np-label"><div class="eq" id="eq" aria-hidden="true"><i></i><i></i><i></i><i></i></div><span>СЕЙЧАС ИГРАЕТ</span></div>
-        <button class="icon-btn" id="btnOpenSearch" aria-label="Поиск"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg></button>
+        <div class="head-r">
+          <!-- иконки «Моя музыка» и громкости — Lucide (lucide.dev, лицензия ISC) -->
+          <button class="icon-btn" id="btnOpenLib" aria-label="Моя музыка"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 5H3"/><path d="M11 12H3"/><path d="M11 19H3"/><path d="M21 16V5"/><circle cx="18" cy="16" r="3"/></svg></button>
+          <button class="icon-btn" id="btnOpenSearch" aria-label="Поиск"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg></button>
+        </div>
       </header>
 
       <div class="cover" id="cover">
@@ -99,6 +103,15 @@
           <span class="dot" id="repDot"></span>
         </div>
       </div>
+
+      <div class="vol-row" id="volRow">
+        <button class="icon-btn vol-btn" id="btnVolDown" aria-label="Тише">
+          <svg class="i-v1" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"/><path d="M16 9a5 5 0 0 1 0 6"/></svg>
+          <svg class="i-vx" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4.702a.7.7 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.7.7 0 0 0 11 19.298z"/><path d="m16.5 14.5 5-5"/><path d="m16.5 9.5 5 5"/></svg>
+        </button>
+        <input type="range" id="vol" min="0" max="100" step="1" value="100" aria-label="Громкость">
+        <button class="icon-btn vol-btn" id="btnVolUp" aria-label="Громче"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"/><path d="M16 9a5 5 0 0 1 0 6"/><path d="M19.364 18.364a9 9 0 0 0 0-12.728"/></svg></button>
+      </div>
     </section>
 
     <!-- ── Поиск ── -->
@@ -123,10 +136,38 @@
         <div class="status" id="searchStatus"></div>
         <ol class="results" id="results"></ol>
       </div>
-      <div class="mini" id="mini" hidden>
-        <img id="miniArt" alt="">
-        <div class="mini-t"><div class="mini-title" id="miniTitle"></div><div class="mini-artist" id="miniArtist"></div></div>
-        <button class="icon-btn" id="miniPlay" aria-label="Играть">
+      <div class="mini" hidden>
+        <img alt="">
+        <div class="mini-t"><div class="mini-title"></div><div class="mini-artist"></div></div>
+        <button class="icon-btn" aria-label="Играть">
+          <svg class="i-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.6v12.8a1 1 0 0 0 1.53.85l10.1-6.4a1 1 0 0 0 0-1.7L9.53 4.75A1 1 0 0 0 8 5.6z"/></svg>
+          <svg class="i-pause" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1.6"/><rect x="14" y="5" width="4" height="14" rx="1.6"/></svg>
+        </button>
+      </div>
+    </section>
+
+    <!-- ── Моя музыка: данные аккаунта YouTube Music ── -->
+    <section class="view lib" id="viewLib" aria-hidden="true">
+      <div class="speed" aria-hidden="true"></div>
+      <header class="search-head">
+        <button class="icon-btn" id="libBack" aria-label="Назад к плееру"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+        <div class="lib-head"><div class="lib-title" id="libTitle">Моя музыка</div><div class="lib-sub" id="libSub"></div></div>
+        <button class="chip lib-play" id="libPlay" hidden>▶ Слушать</button>
+      </header>
+      <div class="chips" id="libTabs">
+        <button class="chip sel" data-tab="home">Для тебя</button>
+        <button class="chip" data-tab="liked">Любимые</button>
+        <button class="chip" data-tab="playlists">Плейлисты</button>
+        <button class="chip" data-tab="history">История</button>
+      </div>
+      <div class="results-wrap" id="libWrap">
+        <div class="status" id="libStatus"></div>
+        <div id="libBody"></div>
+      </div>
+      <div class="mini" hidden>
+        <img alt="">
+        <div class="mini-t"><div class="mini-title"></div><div class="mini-artist"></div></div>
+        <button class="icon-btn" aria-label="Играть">
           <svg class="i-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.6v12.8a1 1 0 0 0 1.53.85l10.1-6.4a1 1 0 0 0 0-1.7L9.53 4.75A1 1 0 0 0 8 5.6z"/></svg>
           <svg class="i-pause" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1.6"/><rect x="14" y="5" width="4" height="14" rx="1.6"/></svg>
         </button>
@@ -139,7 +180,6 @@
   <section class="sheet" id="sheet" aria-hidden="true" aria-label="Настройки">
     <div class="sheet-grip"></div>
     <h2 class="sheet-title">Настройки <span class="jp">設定</span></h2>
-    <div class="row"><label for="vol">Громкость</label><input type="range" id="vol" min="0" max="100" step="1" value="100"></div>
     <div class="row"><span>Акцент</span>
       <div class="swatches" id="swatches">
         <button class="sw" data-c="#F2F0EB" style="background:#F2F0EB" aria-label="Белый"></button>

@@ -135,7 +135,6 @@
     const playing = !!st.playing && !pend;
     app.classList.toggle('playing', playing);
     $('btnPlay').setAttribute('aria-label', playing ? 'Пауза' : 'Играть');
-    $('miniPlay').setAttribute('aria-label', playing ? 'Пауза' : 'Играть');
 
     const dur = pend ? 0 : (st.duration || 0);
     const time = S.dragging ? S.dragRatio * dur : (pend ? 0 : (st.time || 0));
@@ -156,14 +155,25 @@
     $('btnRepeat').classList.toggle('one', rep === 'ONE');
     $('btnRepeat').setAttribute('aria-pressed', String(repOn));
 
-    if (typeof st.volume === 'number' && Date.now() - S.volTouch > 1500) $('vol').value = Math.round(st.volume * 100);
+    if (typeof st.volume === 'number' && Date.now() - S.volTouch > 1500) paintVol(st.volume);
 
-    // мини-плеер на экране поиска
-    $('mini').hidden = !has;
-    $('miniTitle').textContent = title || '';
-    $('miniArtist').textContent = artist || '';
-    if (art && $('miniArt').getAttribute('src') !== art) $('miniArt').setAttribute('src', art);
+    // мини-плеер на экранах поиска и «Моей музыки»
+    document.querySelectorAll('.mini').forEach((m) => {
+      m.hidden = !has;
+      m.querySelector('.mini-title').textContent = title || '';
+      m.querySelector('.mini-artist').textContent = artist || '';
+      const img = m.querySelector('img');
+      if (art && img.getAttribute('src') !== art) img.setAttribute('src', art);
+      m.querySelector('.icon-btn').setAttribute('aria-label', playing ? 'Пауза' : 'Играть');
+    });
     document.querySelectorAll('.result').forEach((r) => r.classList.toggle('now', r.dataset.vid === (st.videoId || '')));
+  }
+
+  function paintVol(v) {
+    const pct = Math.round(Math.max(0, Math.min(1, v)) * 100);
+    $('vol').value = pct;
+    $('vol').style.setProperty('--v', pct + '%');
+    $('volRow').classList.toggle('zero', pct === 0);
   }
 
   function onState(st) {
@@ -175,7 +185,15 @@
       $('loading').classList.add('gone');
       setTimeout(() => { $('loading').hidden = true; }, 450);
     }
-    if (S.pending && st.videoId === S.pending.videoId) S.pending = null;
+    // плейлист без конкретного трека: ждём, пока заиграет что-то новое
+    if (S.pending && (st.videoId === S.pending.videoId ||
+      (!S.pending.videoId && st.videoId && st.videoId !== S.pending.from))) S.pending = null;
+    // вошли в аккаунт или вышли — «Моя музыка» показывает уже другое
+    if (prev && !!prev.loggedIn !== !!st.loggedIn) {
+      L.id = '';
+      L.page = null;
+      if (view() === 'lib') loadTab(L.tab);
+    }
     if (st.videoId && st.videoId !== S.lastVid) {
       if (S.lastVid && !S.justSkipped) { const c = $('cover'); c.classList.remove('flipL', 'flipR'); restart(c, 'flipL'); }
       S.lastVid = st.videoId;
@@ -195,7 +213,11 @@
     render();
     act('toggle');
   });
-  $('miniPlay').addEventListener('click', () => { if (S.st) S.st.playing = !S.st.playing; render(); act('toggle'); });
+  document.querySelectorAll('.mini .icon-btn').forEach((b) => b.addEventListener('click', () => {
+    if (S.st) S.st.playing = !S.st.playing;
+    render();
+    act('toggle');
+  }));
   $('btnNext').addEventListener('click', () => { S.justSkipped = true; swoosh('next'); act('next'); });
   $('btnPrev').addEventListener('click', () => { S.justSkipped = true; swoosh('prev'); act('prev'); });
   $('btnShuffle').addEventListener('click', () => { restart($('shufIco'), 'spin'); act('shuffle'); toast('Очередь перемешана ✦', 1800); });
@@ -232,22 +254,29 @@
   track.addEventListener('pointerup', endDrag);
   track.addEventListener('pointercancel', endDrag);
 
+  // ── экраны: плеер, поиск, «Моя музыка» ───────────────────────────────────
+  function show(name) {
+    app.classList.toggle('show-search', name === 'search');
+    app.classList.toggle('show-lib', name === 'lib');
+    $('viewNp').setAttribute('aria-hidden', String(name !== 'np'));
+    $('viewSearch').setAttribute('aria-hidden', String(name !== 'search'));
+    $('viewLib').setAttribute('aria-hidden', String(name !== 'lib'));
+  }
+  function view() {
+    if (app.classList.contains('show-search')) return 'search';
+    return app.classList.contains('show-lib') ? 'lib' : 'np';
+  }
+
   // ── поиск ────────────────────────────────────────────────────────────────
   let reqId = 0;
   let typeTimer = 0;
   function openSearch() {
-    app.classList.add('show-search');
-    $('viewSearch').setAttribute('aria-hidden', 'false');
-    $('viewNp').setAttribute('aria-hidden', 'true');
+    show('search');
     setTimeout(() => $('q').focus(), 260);
   }
-  function closeSearch() {
-    app.classList.remove('show-search');
-    $('viewSearch').setAttribute('aria-hidden', 'true');
-    $('viewNp').setAttribute('aria-hidden', 'false');
-  }
-  function status(text, spin) {
-    const el = $('searchStatus');
+  const closeSearch = () => show('np');
+  function status(text, spin, id) {
+    const el = $(id || 'searchStatus');
     el.textContent = '';
     if (!text) return;
     if (spin) el.insertAdjacentHTML('beforeend', '<div class="paw-spin"><svg viewBox="0 0 20 20"><ellipse cx="10" cy="13" rx="5" ry="4.2"/><circle cx="4.6" cy="7.6" r="2.2"/><circle cx="10" cy="5.2" r="2.3"/><circle cx="15.4" cy="7.6" r="2.2"/></svg></div>');
@@ -263,42 +292,45 @@
     const my = reqId;
     setTimeout(() => { if (my === reqId && !$('results').children.length && $('searchStatus').textContent === 'Ищу…') status('YouTube Music долго отвечает… 🙈'); }, 12000);
   }
+  function trackRow(it, i) {
+    const li = document.createElement('li');
+    const b = document.createElement('button');
+    b.className = 'result';
+    b.style.setProperty('--i', String(Math.min(i, 12)));
+    b.dataset.vid = it.videoId;
+    const img = document.createElement('img');
+    img.alt = '';
+    img.loading = 'lazy';
+    if (it.thumb) img.src = it.thumb;
+    const t = document.createElement('div');
+    t.className = 'r-t';
+    const tt = document.createElement('div');
+    tt.className = 'r-title';
+    tt.textContent = it.title;
+    const sub = document.createElement('div');
+    sub.className = 'r-sub';
+    sub.textContent = [it.artist, it.duration].filter(Boolean).join(' · ');
+    t.append(tt, sub);
+    b.append(img, t);
+    b.addEventListener('click', () => playItem(it));
+    li.appendChild(b);
+    return li;
+  }
   function renderResults(items) {
     const list = $('results');
     list.textContent = '';
     if (!items.length) { status('Ничего не нашлось. Попробуй по-другому ✦'); return; }
     status('');
-    items.forEach((it, i) => {
-      const li = document.createElement('li');
-      const b = document.createElement('button');
-      b.className = 'result';
-      b.style.setProperty('--i', String(i));
-      b.dataset.vid = it.videoId;
-      const img = document.createElement('img');
-      img.alt = '';
-      img.loading = 'lazy';
-      if (it.thumb) img.src = it.thumb;
-      const t = document.createElement('div');
-      t.className = 'r-t';
-      const tt = document.createElement('div');
-      tt.className = 'r-title';
-      tt.textContent = it.title;
-      const sub = document.createElement('div');
-      sub.className = 'r-sub';
-      sub.textContent = [it.artist, it.duration].filter(Boolean).join(' · ');
-      t.append(tt, sub);
-      b.append(img, t);
-      b.addEventListener('click', () => playItem(it));
-      li.appendChild(b);
-      list.appendChild(li);
-    });
+    items.forEach((it, i) => list.appendChild(trackRow(it, i)));
     render();
   }
+  // Трек, трек внутри плейлиста (тогда дальше играет этот плейлист) или плейлист целиком
   function playItem(it) {
-    S.pending = { videoId: it.videoId, title: it.title, artist: it.artist, art: bigArt(it.thumb) };
+    S.pending = { videoId: it.videoId || '', from: S.st ? S.st.videoId : '', title: it.title, artist: it.artist || it.sub || '', art: bigArt(it.thumb) };
     S.justSkipped = true;
-    invoke('play_track', { videoId: it.videoId }).catch(() => toast('Не получилось включить трек', 2500));
-    closeSearch();
+    invoke('play_track', { videoId: it.videoId || null, playlistId: it.playlistId || null })
+      .catch(() => toast('Не получилось включить трек', 2500));
+    show('np');
     swoosh('next');
     render();
   }
@@ -317,18 +349,179 @@
     doSearch(c.dataset.q);
   });
 
+  // ── моя музыка: рекомендации, любимые, плейлисты и история из аккаунта ──
+  const TABS = { home: 'FEmusic_home', liked: 'VLLM', playlists: 'FEmusic_liked_playlists', history: 'FEmusic_history' };
+  const L = { tab: 'home', id: '', page: null, stack: [], req: 0, list: null };
+
+  function openLib() {
+    show('lib');
+    if (!L.id) loadTab(L.tab);
+  }
+  function libBack() {
+    const prev = L.stack.pop();
+    if (!prev) { show('np'); return; }
+    L.req += 1; // ответ на незаконченную загрузку больше не нужен
+    L.id = prev.id;
+    L.page = prev.page;
+    renderLib();
+    $('libWrap').scrollTop = prev.scroll;
+  }
+  function loadTab(tab) {
+    L.tab = tab;
+    L.stack = [];
+    document.querySelectorAll('#libTabs .chip').forEach((c) => c.classList.toggle('sel', c.dataset.tab === tab));
+    if (tab === 'home' || (S.st && S.st.loggedIn)) { libLoad(TABS[tab]); return; }
+    L.req += 1;
+    L.id = '';
+    L.page = null;
+    renderLib();
+    status('Войди в YouTube Music — тогда здесь будут твои лайки, плейлисты и история', false, 'libStatus');
+    const b = document.createElement('button');
+    b.className = 'chip more';
+    b.textContent = 'Войти';
+    b.addEventListener('click', login);
+    $('libBody').appendChild(b);
+  }
+  function libLoad(id, next) {
+    L.req += 1;
+    if (!next) {
+      L.id = id;
+      L.page = null;
+      renderLib();
+      status('Загружаю…', true, 'libStatus');
+    }
+    invoke('browse', { req: L.req, browseId: id, next: next || null })
+      .catch(() => status('Движок ещё не готов — попробуй через пару секунд', false, 'libStatus'));
+  }
+  function onPage(ev) {
+    if (ev.error || !ev.page) {
+      const more = $('libBody').querySelector('.more');
+      if (ev.more && more) { more.disabled = false; more.textContent = 'Показать ещё'; toast('Не получилось загрузить ещё', 2500); }
+      else status('YouTube Music не ответил. Нажми на вкладку ещё раз', false, 'libStatus');
+      return;
+    }
+    if (ev.more && L.page) {
+      L.page.sections = L.page.sections.concat(ev.page.sections);
+      L.page.next = ev.page.next;
+      renderSections(ev.page.sections, true);
+      if (!ev.page.sections.length) toast('Это всё ✦', 1800);
+      render();
+      return;
+    }
+    L.page = ev.page;
+    renderLib();
+  }
+  function firstTrack() {
+    for (const s of (L.page ? L.page.sections : [])) for (const x of s.items) if (x.kind !== 'card') return x;
+    return null;
+  }
+  function renderLib() {
+    const sub = L.stack.length > 0;
+    $('libTitle').textContent = sub && L.page ? (L.page.title || '…') : 'Моя музыка';
+    $('libSub').textContent = sub && L.page ? L.page.sub : '';
+    $('libBack').setAttribute('aria-label', sub ? 'Назад' : 'Назад к плееру');
+    $('libPlay').hidden = !firstTrack();
+    $('libBody').textContent = '';
+    L.list = null;
+    status('', false, 'libStatus');
+    if (!L.page) return;
+    if (!L.page.sections.length) { status('Здесь пока пусто ✦', false, 'libStatus'); return; }
+    renderSections(L.page.sections, false);
+    $('libWrap').scrollTop = 0;
+    render();
+  }
+  function renderSections(sections, more) {
+    const body = $('libBody');
+    const old = body.querySelector('.more');
+    if (old) old.remove();
+    sections.forEach((sec, si) => {
+      const tracks = sec.items.filter((x) => x.kind !== 'card');
+      const cards = sec.items.filter((x) => x.kind === 'card');
+      // продолжение того же списка треков (длинный плейлист)
+      if (more && si === 0 && !sec.title && L.list && !cards.length) {
+        tracks.forEach((t) => L.list.appendChild(trackRow(t, 0)));
+        return;
+      }
+      if (sec.title) {
+        const h = document.createElement('h3');
+        h.className = 'sec-title';
+        h.textContent = sec.title;
+        body.appendChild(h);
+      }
+      if (cards.length) {
+        const row = document.createElement('div');
+        row.className = !more && sections.length === 1 ? 'cards wrap' : 'cards';
+        cards.forEach((c, i) => row.appendChild(card(c, i)));
+        body.appendChild(row);
+      }
+      if (tracks.length) {
+        const ol = document.createElement('ol');
+        ol.className = 'results';
+        tracks.forEach((t, i) => ol.appendChild(trackRow(t, i)));
+        body.appendChild(ol);
+        L.list = ol;
+      }
+    });
+    if (L.page && L.page.next) {
+      const b = document.createElement('button');
+      b.className = 'chip more';
+      b.textContent = 'Показать ещё';
+      b.addEventListener('click', () => { b.disabled = true; b.textContent = 'Загружаю…'; libLoad(L.id, L.page.next); });
+      body.appendChild(b);
+    }
+  }
+  function card(c, i) {
+    const b = document.createElement('button');
+    b.className = c.round ? 'card round' : 'card';
+    b.style.setProperty('--i', String(Math.min(i, 12)));
+    const img = document.createElement('img');
+    img.alt = '';
+    img.loading = 'lazy';
+    if (c.thumb) img.src = c.thumb;
+    const t = document.createElement('div');
+    t.className = 'c-title';
+    t.textContent = c.title;
+    const s = document.createElement('div');
+    s.className = 'c-sub';
+    s.textContent = c.sub;
+    b.append(img, t, s);
+    b.addEventListener('click', () => openCard(c));
+    return b;
+  }
+  // Песня — играем сразу, альбом/плейлист/артист — открываем, микс без страницы — играем целиком
+  function openCard(c) {
+    if (c.videoId || !c.browseId) { playItem(c); return; }
+    L.stack.push({ id: L.id, page: L.page, scroll: $('libWrap').scrollTop });
+    libLoad(c.browseId);
+    $('libTitle').textContent = c.title;
+    $('libSub').textContent = c.sub;
+  }
+  $('btnOpenLib').addEventListener('click', openLib);
+  $('libBack').addEventListener('click', libBack);
+  $('libPlay').addEventListener('click', () => { const t = firstTrack(); if (t) playItem(t); });
+  $('libTabs').addEventListener('click', (e) => { const c = e.target.closest('.chip'); if (c) loadTab(c.dataset.tab); });
+
+  // ── громкость ────────────────────────────────────────────────────────────
+  let volTimer = 0;
+  function setVol(v) {
+    v = Math.max(0, Math.min(1, v));
+    S.volTouch = Date.now();
+    if (S.st) S.st.volume = v;
+    paintVol(v);
+    clearTimeout(volTimer);
+    volTimer = setTimeout(() => act('volume', v), 60);
+  }
+  const volNow = () => Number($('vol').value) / 100;
+  $('vol').addEventListener('input', (e) => setVol(Number(e.target.value) / 100));
+  $('btnVolDown').addEventListener('click', () => setVol(volNow() - 0.1));
+  $('btnVolUp').addEventListener('click', () => setVol(volNow() + 0.1));
+  $('volRow').addEventListener('wheel', (e) => { e.preventDefault(); setVol(volNow() + (e.deltaY < 0 ? 0.05 : -0.05)); }, { passive: false });
+
   // ── настройки ────────────────────────────────────────────────────────────
   function openSheet() { $('sheetBg').hidden = false; $('sheet').classList.add('open'); $('sheet').setAttribute('aria-hidden', 'false'); }
   function closeSheet() { $('sheet').classList.remove('open'); $('sheet').setAttribute('aria-hidden', 'true'); $('sheetBg').hidden = true; }
   $('btnSettings').addEventListener('click', openSheet);
   $('sheetBg').addEventListener('click', closeSheet);
-  let volTimer = 0;
-  $('vol').addEventListener('input', (e) => {
-    S.volTouch = Date.now();
-    clearTimeout(volTimer);
-    const v = Number(e.target.value) / 100;
-    volTimer = setTimeout(() => act('volume', v), 60);
-  });
   $('optManga').addEventListener('change', (e) => { prefs.manga = e.target.checked; savePrefs(); applyPrefs(); });
   $('optSfx').addEventListener('change', (e) => { prefs.sfx = e.target.checked; savePrefs(); applyPrefs(); });
   $('swatches').addEventListener('click', (e) => {
@@ -336,11 +529,12 @@
     if (!b) return;
     prefs.accent = b.dataset.c; savePrefs(); applyPrefs();
   });
-  $('btnLogin').addEventListener('click', () => {
+  function login() {
     invoke('show_youtube').catch(() => {});
     closeSheet();
     toast('Окно YouTube Music открыто. Войди в аккаунт и закрой его крестиком ✦', 4200);
-  });
+  }
+  $('btnLogin').addEventListener('click', login);
 
   // ── обновления ───────────────────────────────────────────────────────────
   let toastTimer = 0;
@@ -394,7 +588,12 @@
 
   document.addEventListener('keydown', (e) => {
     const typing = e.target && (e.target.tagName === 'INPUT');
-    if (e.key === 'Escape') { if ($('sheet').classList.contains('open')) closeSheet(); else closeSearch(); return; }
+    if (e.key === 'Escape') {
+      if ($('sheet').classList.contains('open')) closeSheet();
+      else if (view() === 'lib') libBack();
+      else closeSearch();
+      return;
+    }
     if ((e.ctrlKey && e.key.toLowerCase() === 'f') || (!typing && e.key === '/')) { e.preventDefault(); openSearch(); return; }
     if (typing) return;
     if (e.code === 'Space') { e.preventDefault(); $('btnPlay').click(); }
@@ -402,6 +601,10 @@
     else if (e.key === 'ArrowLeft' && e.ctrlKey) $('btnPrev').click();
     else if (e.key === 'ArrowRight' && S.st && S.st.duration) act('seek', Math.min(S.st.duration, (S.st.time || 0) + 5));
     else if (e.key === 'ArrowLeft' && S.st && S.st.duration) act('seek', Math.max(0, (S.st.time || 0) - 5));
+    else if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && view() === 'np') {
+      e.preventDefault();
+      setVol(volNow() + (e.key === 'ArrowUp' ? 0.05 : -0.05));
+    }
   });
 
   // ── связь с Rust ─────────────────────────────────────────────────────────
@@ -411,6 +614,8 @@
     if (ev.type === 'search' && ev.req === reqId) {
       if (ev.error && !(ev.items || []).length) status('Поиск не ответил. Попробуй ещё раз');
       else renderResults(ev.items || []);
+    } else if (ev.type === 'browse' && ev.req === L.req) {
+      onPage(ev);
     }
   });
   listen('melo://update', offerUpdate);
@@ -427,5 +632,5 @@
   armLoadingTimeout();
 
   // для автотестов и отладки
-  window.__meloUi = { openSearch, closeSearch, doSearch, openSheet, closeSheet, onState, burst, swoosh, hearts, S };
+  window.__meloUi = { openSearch, closeSearch, doSearch, openSheet, closeSheet, onState, burst, swoosh, hearts, S, openLib, loadTab, libBack, setVol, L };
 })();

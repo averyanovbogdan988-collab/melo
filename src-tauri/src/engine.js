@@ -225,11 +225,14 @@
 
   var E = { ev: [] };
   var SONGS = 'EgWKAQIIAWoMEA4QChADEAQQCRAF'; // фильтр «Песни» (как в ytmusicapi)
+  var ORIGIN = 'https://music.youtube.com';
+  var hasOwn = Object.prototype.hasOwnProperty;
 
   function video() { return document.querySelector('video'); }
   function player() { return document.getElementById('movie_player'); }
   function cfg(k) { try { return window.ytcfg && window.ytcfg.get ? window.ytcfg.get(k) : null; } catch (e) { return null; } }
   function vidFromUrl() { try { return new URL(location.href).searchParams.get('v'); } catch (e) { return null; } }
+  function listFromUrl() { try { return new URL(location.href).searchParams.get('list'); } catch (e) { return null; } }
   function clickFirst(sels) {
     for (var i = 0; i < sels.length; i++) {
       var el = document.querySelector(sels[i]);
@@ -310,24 +313,22 @@
     }
   }
 
-  // Включить трек по id: сначала «мягко» (навигация внутри YouTube Music), если не вышло — перезагрузкой.
-  function play(id) {
-    if (!/^[A-Za-z0-9_-]{11}$/.test(id)) return;
-    if (vidFromUrl() === id) { cmd('play'); return; }
-    var url = '/watch?v=' + id + '&list=RDAMVM' + id; // радио по этому треку — дальше играет похожее
+  // Включить трек и/или плейлист: сначала «мягко» (навигация внутри YouTube Music), если не вышло — перезагрузкой.
+  // Трек без плейлиста включаем радио по нему — дальше играет похожее.
+  function play(id, list) {
+    var hasId = /^[A-Za-z0-9_-]{11}$/.test(id || '');
+    if (!/^[A-Za-z0-9_-]{2,100}$/.test(list || '')) list = hasId ? 'RDAMVM' + id : '';
+    if (!list) return;
+    if (hasId && vidFromUrl() === id && listFromUrl() === list) { cmd('play'); return; }
+    var ep = hasId ? { watchEndpoint: { videoId: id, playlistId: list } } : { watchPlaylistEndpoint: { playlistId: list } };
     try {
       var app = document.querySelector('ytmusic-app');
-      if (app) {
-        app.dispatchEvent(new CustomEvent('yt-navigate', {
-          bubbles: true, composed: true,
-          detail: { endpoint: { watchEndpoint: { videoId: id, playlistId: 'RDAMVM' + id } } }
-        }));
-      }
+      if (app) app.dispatchEvent(new CustomEvent('yt-navigate', { bubbles: true, composed: true, detail: { endpoint: ep } }));
     } catch (e) {}
     setTimeout(function () {
-      if (vidFromUrl() !== id) {
-        try { sessionStorage.setItem('melo-autoplay', id); } catch (e) {}
-        location.href = url;
+      if (hasId ? vidFromUrl() !== id : listFromUrl() !== list) {
+        try { sessionStorage.setItem('melo-autoplay', hasId ? id : '*'); } catch (e) {}
+        location.href = '/watch?' + (hasId ? 'v=' + id + '&' : '') + 'list=' + list;
       }
     }, 1800);
   }
@@ -345,9 +346,9 @@
     };
     var t = col(0);
     if (!t) return null;
-    var vid = null;
-    try { vid = r.overlay.musicItemThumbnailOverlayRenderer.content.musicPlayButtonRenderer.playNavigationEndpoint.watchEndpoint.videoId; } catch (e) {}
-    if (!vid && r.playlistItemData) vid = r.playlistItemData.videoId;
+    var we = {};
+    try { we = r.overlay.musicItemThumbnailOverlayRenderer.content.musicPlayButtonRenderer.playNavigationEndpoint.watchEndpoint || {}; } catch (e) {}
+    var vid = we.videoId || (r.playlistItemData && r.playlistItemData.videoId);
     if (!vid) return null;
 
     var runs = (col(1) || []).slice();
@@ -370,12 +371,11 @@
       else if (/^(\d+:)*\d+:\d+$/.test(s)) duration = s;
       else if (s && isPlain(run)) artists.push(s);
     }
-    var thumb = '';
-    try {
-      var ts = r.thumbnail.musicThumbnailRenderer.thumbnail.thumbnails;
-      thumb = ts[ts.length - 1].url;
-    } catch (e) {}
-    return { videoId: vid, title: runsText(t), artist: artists.join(', '), album: album, duration: duration, thumb: thumb };
+    if (!duration) { // в плейлистах длительность лежит в отдельной колонке
+      try { duration = runsText(r.fixedColumns[0].musicResponsiveListItemFixedColumnRenderer.text.runs); } catch (e) {}
+    }
+    return { videoId: vid, title: runsText(t), artist: artists.join(', '), album: album, duration: duration,
+      thumb: thumbOf(r.thumbnail), playlistId: we.playlistId || '' };
   }
 
   function parseSearch(j) {
@@ -394,24 +394,161 @@
     return out.slice(0, 40);
   }
 
-  function search(q, req) {
+  // Если в YouTube Music выполнен вход, подписываем запрос так же, как сама страница (SAPISIDHASH):
+  // тогда YouTube отдаёт данные аккаунта — рекомендации, лайки, плейлисты, историю.
+  function authHeaders() {
+    var h = { 'Content-Type': 'application/json', 'X-Origin': ORIGIN };
     var ctx = cfg('INNERTUBE_CONTEXT') || {};
-    var key = cfg('INNERTUBE_API_KEY');
-    var headers = { 'Content-Type': 'application/json' };
     var cv = cfg('INNERTUBE_CLIENT_VERSION');
     var cn = cfg('INNERTUBE_CONTEXT_CLIENT_NAME');
-    if (cv) headers['X-Youtube-Client-Version'] = String(cv);
-    if (cn) headers['X-Youtube-Client-Name'] = String(cn);
-    if (ctx.client && ctx.client.visitorData) headers['X-Goog-Visitor-Id'] = ctx.client.visitorData;
-    fetch('/youtubei/v1/search?prettyPrint=false' + (key ? '&key=' + encodeURIComponent(key) : ''), {
-      method: 'POST',
-      credentials: 'include',
-      headers: headers,
-      body: JSON.stringify({ context: ctx, query: String(q).slice(0, 200), params: SONGS })
-    })
-      .then(function (r) { return r.json(); })
+    var pageId = cfg('DELEGATED_SESSION_ID'); // канал-бренд, если вошли в него
+    if (cv) h['X-Youtube-Client-Version'] = String(cv);
+    if (cn) h['X-Youtube-Client-Name'] = String(cn);
+    if (ctx.client && ctx.client.visitorData) h['X-Goog-Visitor-Id'] = ctx.client.visitorData;
+    if (pageId) h['X-Goog-PageId'] = String(pageId);
+    var m = document.cookie.match(/(?:^|;\s*)(?:SAPISID|__Secure-3PAPISID)=([^;]+)/);
+    if (!m || !window.crypto || !crypto.subtle) return Promise.resolve(h);
+    h['X-Goog-AuthUser'] = String(cfg('SESSION_INDEX') || 0);
+    var ts = Math.floor(Date.now() / 1000);
+    return crypto.subtle.digest('SHA-1', new TextEncoder().encode(ts + ' ' + m[1] + ' ' + ORIGIN)).then(function (buf) {
+      var hex = Array.prototype.map.call(new Uint8Array(buf), function (b) { return ('0' + b.toString(16)).slice(-2); }).join('');
+      h.Authorization = 'SAPISIDHASH ' + ts + '_' + hex;
+      return h;
+    });
+  }
+
+  function api(endpoint, body, query) {
+    var key = cfg('INNERTUBE_API_KEY');
+    body.context = cfg('INNERTUBE_CONTEXT') || {};
+    return authHeaders().then(function (h) {
+      return fetch('/youtubei/v1/' + endpoint + '?prettyPrint=false' + (key ? '&key=' + encodeURIComponent(key) : '') + (query || ''), {
+        method: 'POST', credentials: 'include', headers: h, body: JSON.stringify(body)
+      });
+    }).then(function (r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    });
+  }
+
+  function search(q, req) {
+    api('search', { query: String(q).slice(0, 200), params: SONGS })
       .then(function (j) { E.ev.push({ type: 'search', req: req, items: parseSearch(j) }); })
       .catch(function (e) { E.ev.push({ type: 'search', req: req, items: [], error: String(e) }); });
+  }
+
+  // ── страницы аккаунта: главная, любимые, плейлисты, история, альбомы ──
+  // Обёртки вокруг полок YouTube переставляет часто, поэтому сами полки ищем по всему ответу.
+  var SHELVES = {
+    musicCarouselShelfRenderer: 1, musicImmersiveCarouselShelfRenderer: 1, musicShelfRenderer: 1,
+    musicPlaylistShelfRenderer: 1, gridRenderer: 1, musicShelfContinuation: 1,
+    musicPlaylistShelfContinuation: 1, gridContinuation: 1, appendContinuationItemsAction: 1
+  };
+
+  function walk(o, visit) {
+    if (!o || typeof o !== 'object') return;
+    if (Array.isArray(o)) { for (var i = 0; i < o.length; i++) walk(o[i], visit); return; }
+    for (var k in o) {
+      if (hasOwn.call(o, k) && visit(k, o[k]) !== false) walk(o[k], visit);
+    }
+  }
+
+  function find(o, test) {
+    var found = null;
+    walk(o, function (k, v) {
+      if (found) return false;
+      found = test(k, v) || null;
+      return !found;
+    });
+    return found;
+  }
+
+  function thumbOf(o) {
+    var url = find(o, function (k, v) { return k === 'thumbnails' && Array.isArray(v) && v.length ? v[v.length - 1].url : null; }) || '';
+    return url.indexOf('//') === 0 ? 'https:' + url : url;
+  }
+
+  // Продолжение списка: старый вид — nextContinuationData (токен в адресе), новый — continuationCommand (в теле).
+  function nextToken(o) {
+    return find(o, function (k, v) {
+      if (k === 'nextContinuationData' && v && v.continuation) return 'q' + v.continuation;
+      if (k === 'continuationCommand' && v && v.token) return 'b' + v.token;
+      return null;
+    }) || '';
+  }
+
+  // Карточка: альбом, плейлист, микс, артист или отдельная песня
+  function parseCard(it) {
+    var r = it && it.musicTwoRowItemRenderer;
+    if (!r) return null;
+    var nav = r.navigationEndpoint || {};
+    var pe = {};
+    try { pe = r.thumbnailOverlay.musicItemThumbnailOverlayRenderer.content.musicPlayButtonRenderer.playNavigationEndpoint || {}; } catch (e) {}
+    var we = nav.watchEndpoint || pe.watchEndpoint || {};
+    var wpe = nav.watchPlaylistEndpoint || pe.watchPlaylistEndpoint || {};
+    var be = nav.browseEndpoint || {};
+    var c = {
+      kind: 'card',
+      title: runsText(r.title && r.title.runs),
+      sub: runsText(r.subtitle && r.subtitle.runs),
+      thumb: thumbOf(r.thumbnailRenderer),
+      browseId: be.browseId || '',
+      videoId: (nav.watchEndpoint && nav.watchEndpoint.videoId) || '',
+      playlistId: we.playlistId || wpe.playlistId || '',
+      round: /ARTIST/.test(JSON.stringify(be.browseEndpointContextSupportedConfigs || ''))
+    };
+    return c.title && (c.browseId || c.videoId || c.playlistId) ? c : null;
+  }
+
+  function parsePage(j) {
+    var page = { title: '', sub: '', thumb: '', sections: [], next: '' };
+    var artist = '', listNext = '';
+    walk(j, function (k, v) {
+      if (!v || typeof v !== 'object') return;
+      if (!page.title && /HeaderRenderer$/.test(k) && v.title && v.title.runs) {
+        var runs = (v.straplineTextOne || v.subtitle || {}).runs || [];
+        page.title = runsText(v.title.runs);
+        page.sub = runsText(runs);
+        page.thumb = thumbOf(v.thumbnail || v.foregroundThumbnail || v.thumbnailRenderer);
+        artist = runs.filter(function (r) {
+          var b = r.navigationEndpoint && r.navigationEndpoint.browseEndpoint;
+          return b && /^UC/.test(b.browseId || '');
+        }).map(function (r) { return r.text; }).join(', ');
+        return false;
+      }
+      if (SHELVES[k]) {
+        var list = v.contents || v.items || v.continuationItems || [];
+        var head = find(v.header || {}, function (hk, hv) { return hk === 'title' && hv && hv.runs ? hv : null; }) || v.title;
+        var sec = { title: runsText(head && head.runs), items: [] };
+        list.forEach(function (it) { var x = parseItem(it) || parseCard(it); if (x) sec.items.push(x); });
+        if (!page.next) page.next = nextToken([v.continuations, list[list.length - 1]]);
+        if (sec.items.length) page.sections.push(sec);
+        return false;
+      }
+      if ((k === 'sectionListRenderer' || k === 'sectionListContinuation') && !listNext) listNext = nextToken(v.continuations);
+    });
+    if (!page.next) page.next = listNext;
+    // у треков альбома нет своих обложек и исполнителя — берём из шапки
+    page.sections.forEach(function (s) {
+      s.items.forEach(function (x) {
+        if (x.kind) return;
+        if (!x.thumb) x.thumb = page.thumb;
+        if (!x.artist) x.artist = artist;
+      });
+    });
+    return page;
+  }
+
+  function browse(req, id, next) {
+    var body = { browseId: String(id) }, query = '';
+    if (next && next.charAt(0) === 'q') { // старый вид: тело как у самой страницы, токен — в адресе
+      var t = encodeURIComponent(next.slice(1));
+      query = '&ctoken=' + t + '&continuation=' + t;
+    } else if (next) {
+      body = { continuation: next.slice(1) };
+    }
+    api('browse', body, query)
+      .then(function (j) { E.ev.push({ type: 'browse', req: req, more: !!next, page: parsePage(j) }); })
+      .catch(function (e) { E.ev.push({ type: 'browse', req: req, more: !!next, error: String(e) }); });
   }
 
   // Держим страницу «живой» в фоне (Chromium не замораживает вкладку с открытым Web Lock)
@@ -426,7 +563,7 @@
       sessionStorage.removeItem('melo-autoplay');
       setTimeout(function () {
         var v = video();
-        if (vidFromUrl() === want && (!v || v.paused)) cmd('play');
+        if ((want === '*' || vidFromUrl() === want) && (!v || v.paused)) cmd('play');
       }, 3500);
     }
   } catch (e) {}
@@ -438,7 +575,9 @@
       cmd: cmd,
       play: play,
       search: search,
-      parseSearch: parseSearch
+      browse: browse,
+      parseSearch: parseSearch,
+      parsePage: parsePage
     }),
     configurable: false, enumerable: false, writable: false
   });
