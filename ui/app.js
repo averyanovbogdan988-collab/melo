@@ -167,6 +167,7 @@
       m.querySelector('.icon-btn').setAttribute('aria-label', playing ? 'Пауза' : 'Играть');
     });
     document.querySelectorAll('.result').forEach((r) => r.classList.toggle('now', r.dataset.vid === (st.videoId || '')));
+    renderNextUp();
   }
 
   function paintVol(v) {
@@ -258,13 +259,15 @@
   function show(name) {
     app.classList.toggle('show-search', name === 'search');
     app.classList.toggle('show-lib', name === 'lib');
+    app.classList.toggle('show-queue', name === 'queue');
     $('viewNp').setAttribute('aria-hidden', String(name !== 'np'));
     $('viewSearch').setAttribute('aria-hidden', String(name !== 'search'));
     $('viewLib').setAttribute('aria-hidden', String(name !== 'lib'));
+    $('viewQueue').setAttribute('aria-hidden', String(name !== 'queue'));
   }
   function view() {
-    if (app.classList.contains('show-search')) return 'search';
-    return app.classList.contains('show-lib') ? 'lib' : 'np';
+    for (const name of ['search', 'lib', 'queue']) if (app.classList.contains('show-' + name)) return name;
+    return 'np';
   }
 
   // ── поиск ────────────────────────────────────────────────────────────────
@@ -292,7 +295,7 @@
     const my = reqId;
     setTimeout(() => { if (my === reqId && !$('results').children.length && $('searchStatus').textContent === 'Ищу…') status('YouTube Music долго отвечает… 🙈'); }, 12000);
   }
-  function trackRow(it, i) {
+  function trackRow(it, i, onPick) {
     const li = document.createElement('li');
     const b = document.createElement('button');
     b.className = 'result';
@@ -312,7 +315,7 @@
     sub.textContent = [it.artist, it.duration].filter(Boolean).join(' · ');
     t.append(tt, sub);
     b.append(img, t);
-    b.addEventListener('click', () => playItem(it));
+    b.addEventListener('click', () => (onPick || playItem)(it));
     li.appendChild(b);
     return li;
   }
@@ -324,16 +327,61 @@
     items.forEach((it, i) => list.appendChild(trackRow(it, i)));
     render();
   }
-  // Трек, трек внутри плейлиста (тогда дальше играет этот плейлист) или плейлист целиком
-  function playItem(it) {
+  // Плеер сразу показывает выбранное, не дожидаясь движка
+  function pend(it) {
     S.pending = { videoId: it.videoId || '', from: S.st ? S.st.videoId : '', title: it.title, artist: it.artist || it.sub || '', art: bigArt(it.thumb) };
     S.justSkipped = true;
-    invoke('play_track', { videoId: it.videoId || null, playlistId: it.playlistId || null })
-      .catch(() => toast('Не получилось включить трек', 2500));
     show('np');
     swoosh('next');
     render();
   }
+  // Трек, трек внутри плейлиста (тогда дальше играет этот плейлист) или плейлист целиком
+  function playItem(it) {
+    invoke('play_track', { videoId: it.videoId || null, playlistId: it.playlistId || null })
+      .catch(() => toast('Не получилось включить трек', 2500));
+    pend(it);
+  }
+
+  // ── очередь «Далее» ──────────────────────────────────────────────────────
+  const Q = { items: [] };
+  const plural = (n, forms) => forms[n % 10 === 1 && n % 100 !== 11 ? 0
+    : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? 1 : 2];
+  function queueIdx() {
+    const i = Q.items.findIndex((x) => x.now);
+    return i >= 0 ? i : Q.items.findIndex((x) => S.st && x.videoId === S.st.videoId);
+  }
+  function renderNextUp() {
+    const cur = queueIdx();
+    const next = cur >= 0 ? Q.items[cur + 1] : null;
+    $('nextUp').hidden = !next;
+    if (next) $('nextText').textContent = next.artist ? `${next.title} — ${next.artist}` : next.title;
+  }
+  function renderQueue() {
+    const list = $('queueList');
+    const cur = queueIdx();
+    const left = cur >= 0 ? Q.items.length - cur - 1 : Q.items.length;
+    list.textContent = '';
+    $('queueSub').textContent = Q.items.length ? `ещё ${left} ${plural(left, ['трек', 'трека', 'треков'])}` : '';
+    status(Q.items.length ? '' : 'Очередь пуста — включи трек или плейлист ✦', false, 'queueStatus');
+    Q.items.forEach((it, i) => {
+      const li = trackRow(it, i, () => jumpTo(it, i));
+      if (i < cur) li.firstChild.classList.add('past');
+      list.appendChild(li);
+    });
+    render();
+  }
+  function openQueue() {
+    show('queue');
+    renderQueue();
+    const cur = $('queueList').children[Math.max(0, queueIdx())];
+    if (cur) cur.scrollIntoView({ block: 'center' });
+  }
+  function jumpTo(it, i) {
+    invoke('queue_play', { videoId: it.videoId, index: i }).catch(() => toast('Не получилось включить трек', 2500));
+    pend(it);
+  }
+  $('nextUp').addEventListener('click', openQueue);
+  $('queueBack').addEventListener('click', () => show('np'));
   $('btnOpenSearch').addEventListener('click', openSearch);
   $('btnBack').addEventListener('click', closeSearch);
   $('q').addEventListener('keydown', (e) => { if (e.key === 'Enter') { clearTimeout(typeTimer); doSearch(e.target.value); } });
@@ -616,6 +664,9 @@
       else renderResults(ev.items || []);
     } else if (ev.type === 'browse' && ev.req === L.req) {
       onPage(ev);
+    } else if (ev.type === 'queue') {
+      Q.items = ev.items || [];
+      if (view() === 'queue') renderQueue(); else render();
     }
   });
   listen('melo://update', offerUpdate);
@@ -632,5 +683,5 @@
   armLoadingTimeout();
 
   // для автотестов и отладки
-  window.__meloUi = { openSearch, closeSearch, doSearch, openSheet, closeSheet, onState, burst, swoosh, hearts, S, openLib, loadTab, libBack, setVol, L };
+  window.__meloUi = { openSearch, closeSearch, doSearch, openSheet, closeSheet, onState, burst, swoosh, hearts, S, openLib, loadTab, libBack, setVol, L, openQueue, Q };
 })();

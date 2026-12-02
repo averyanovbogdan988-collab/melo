@@ -552,6 +552,32 @@
       .catch(function (e) { E.ev.push({ type: 'browse', req: req, more: !!next, who: who, error: String(e) }); });
   }
 
+  // ── очередь «Далее»: список самого плеера (с перемешиванием и автомиксом) ──
+  function queueEls() { return document.querySelectorAll('ytmusic-player-queue ytmusic-player-queue-item'); }
+  var queueSig = '';
+  function queueEvent() {
+    var els = queueEls(), sig = '';
+    for (var i = 0; i < els.length; i++) sig += ((els[i].data || {}).videoId || '') + (els[i].hasAttribute('selected') ? '*,' : ',');
+    if (sig === queueSig) return;
+    queueSig = sig;
+    var items = [];
+    for (var j = 0; j < els.length; j++) {
+      var d = els[j].data || {};
+      if (!d.videoId) continue;
+      items.push({ videoId: d.videoId, title: runsText(d.title && d.title.runs), artist: runsText(d.shortBylineText && d.shortBylineText.runs),
+        duration: runsText(d.lengthText && d.lengthText.runs), thumb: thumbOf(d.thumbnail), now: els[j].hasAttribute('selected') });
+    }
+    E.ev.push({ type: 'queue', items: items });
+  }
+  // Перейти к треку очереди: нажимаем его же кнопку ▶ — так очередь остаётся прежней
+  function queuePlay(id, index) {
+    var els = queueEls();
+    var el = els[index] && (els[index].data || {}).videoId === id ? els[index] : null;
+    for (var i = 0; !el && i < els.length; i++) if ((els[i].data || {}).videoId === id) el = els[i];
+    var b = el && el.querySelector('ytmusic-play-button-renderer');
+    if (b) b.click(); else play(id, listFromUrl());
+  }
+
   // Держим страницу «живой» в фоне (Chromium не замораживает вкладку с открытым Web Lock)
   try {
     if (navigator.locks) navigator.locks.request('melo-keepalive', function () { return new Promise(function () {}); });
@@ -572,11 +598,15 @@
   Object.defineProperty(window, '__meloEngine', {
     value: Object.freeze({
       version: 1,
-      drain: function () { return { s: state(), ev: E.ev.splice(0, E.ev.length) }; },
+      drain: function () {
+        try { queueEvent(); } catch (e) {}
+        return { s: state(), ev: E.ev.splice(0, E.ev.length) };
+      },
       cmd: cmd,
       play: play,
       search: search,
       browse: browse,
+      queuePlay: queuePlay,
       parseSearch: parseSearch,
       parsePage: parsePage
     }),

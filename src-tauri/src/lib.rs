@@ -35,7 +35,7 @@ const ACTIONS: [&str; 11] = [
 ];
 /// Те же аргументы, что и у главного окна в tauri.conf.json: у окон WebView2 они должны совпадать.
 #[cfg(windows)]
-const WIN_BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required";
+const WIN_BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,HardwareMediaKeyHandling --autoplay-policy=no-user-gesture-required";
 
 #[derive(Default)]
 struct Shared {
@@ -331,6 +331,21 @@ fn browse(app: AppHandle, req: u32, browse_id: String, next: Option<String>) -> 
     Ok(())
 }
 
+/// Перейти к треку внутри текущей очереди (очередь при этом не меняется).
+#[tauri::command]
+fn queue_play(app: AppHandle, video_id: String, index: u32) -> Result<(), String> {
+    if !(video_id.len() == 11 && safe_id(&video_id, 11)) {
+        return Err("неверный id трека".into());
+    }
+    if let Some(e) = engine(&app) {
+        e.eval(format!(
+            "window.__meloEngine&&window.__meloEngine.queuePlay('{video_id}',{index})"
+        ))
+        .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
 #[tauri::command]
 fn search(app: AppHandle, query: String, req: u32) -> Result<(), String> {
     let q: String = query.chars().take(200).collect();
@@ -485,6 +500,7 @@ pub fn run() {
             play_track,
             search,
             browse,
+            queue_play,
             show_youtube,
             reload_engine,
             app_version,
